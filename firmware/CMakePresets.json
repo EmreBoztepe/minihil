@@ -1,0 +1,46 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "fw-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "cacheVariables": { "MINIHIL_BOARD": "stm32f407_disco" }
+    },
+    {
+      "name": "f407-debug",
+      "displayName": "STM32F407 Discovery — Debug",
+      "inherits": "fw-base",
+      "binaryDir": "${sourceDir}/build/f407-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "f407-release",
+      "displayName": "STM32F407 Discovery — Release",
+      "inherits": "fw-base",
+      "binaryDir": "${sourceDir}/build/f407-release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "host-tests",
+      "displayName": "Host unit tests (native gcc)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/host-tests",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CMAKE_C_COMPILER": "gcc" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "f407-debug", "configurePreset": "f407-debug" },
+    { "name": "f407-release", "configurePreset": "f407-release" },
+    { "name": "host-tests", "configurePreset": "host-tests" }
+  ],
+  "testPresets": [
+    {
+      "name": "host-tests",
+      "configurePreset": "host-tests",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}
