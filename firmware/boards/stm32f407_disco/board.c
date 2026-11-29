@@ -1,0 +1,169 @@
+#include "board.h"
+
+/* Defined in platform/stm32f4/usb/usbd_conf.c. */
+extern PCD_HandleTypeDef hpcd_USB_OTG_FS;
+
+static const uint16_t s_led_pins[] = {
+  [BOARD_LED_GREEN] = GPIO_PIN_12,
+  [BOARD_LED_ORANGE] = GPIO_PIN_13,
+  [BOARD_LED_RED] = GPIO_PIN_14,
+  [BOARD_LED_BLUE] = GPIO_PIN_15,
+};
+
+/* HSE 8 MHz -> PLL (M=8, N=336, P=2, Q=7): SYSCLK 168 MHz, USB 48 MHz,
+ * APB1 42 MHz (timers 84 MHz), APB2 84 MHz (timers 168 MHz). */
+static void ClockInit(void)
+{
+  RCC_OscInitTypeDef osc = {0};
+  RCC_ClkInitTypeDef clk = {0};
+
+  __HAL_RCC_PWR_CLK_ENABLE();
+  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);
+
+  osc.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+  osc.HSEState = RCC_HSE_ON;
+  osc.PLL.PLLState = RCC_PLL_ON;
+  osc.PLL.PLLSource = RCC_PLLSOURCE_HSE;
+  osc.PLL.PLLM = 8U;
+  osc.PLL.PLLN = 336U;
+  osc.PLL.PLLP = RCC_PLLP_DIV2;
+  osc.PLL.PLLQ = 7U;
+  if (HAL_RCC_OscConfig(&osc) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  clk.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
+  clk.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+  clk.AHBCLKDivider = RCC_SYSCLK_DIV1;
+  clk.APB1CLKDivider = RCC_HCLK_DIV4;
+  clk.APB2CLKDivider = RCC_HCLK_DIV2;
+  if (HAL_RCC_ClockConfig(&clk, FLASH_LATENCY_5) != HAL_OK)
+  {
+    Error_Handler();
+  }
+}
+
+static void GpioInit(void)
+{
+  GPIO_InitTypeDef pin = {0};
+
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+  __HAL_RCC_GPIOD_CLK_ENABLE();
+  __HAL_RCC_GPIOE_CLK_ENABLE();
+  __HAL_RCC_GPIOH_CLK_ENABLE();
+
+  /* Set output levels before switching the pins to output mode. */
+  /* PE3: LIS3DSH chip select, high = deselected, so PA5-PA7 stay free for HIL use. */
+  HAL_GPIO_WritePin(GPIOE, GPIO_PIN_3, GPIO_PIN_SET);
+  /* PC0: OTG_FS power switch, high = off (the board acts as a USB device). */
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, GPIO_PIN_SET);
+  /* PD4: CS43L22 audio codec reset, low = codec held in reset. LEDs off. */
+  HAL_GPIO_WritePin(GPIOD, GPIO_PIN_4 | GPIO_PIN_12 | GPIO_PIN_13 | GPIO_PIN_14 | GPIO_PIN_15, GPIO_PIN_RESET);
+
+  pin.Mode = GPIO_MODE_OUTPUT_PP;
+  pin.Pull = GPIO_NOPULL;
+  pin.Speed = GPIO_SPEED_FREQ_LOW;
+
+  pin.Pin = GPIO_PIN_3;
+  HAL_GPIO_Init(GPIOE, &pin);
+  pin.Pin = GPIO_PIN_0;
+  HAL_GPIO_Init(GPIOC, &pin);
+  pin.Pin = GPIO_PIN_4 | GPIO_PIN_12 | GPIO_PIN_13 | GPIO_PIN_14 | GPIO_PIN_15;
+  HAL_GPIO_Init(GPIOD, &pin);
+}
+
+void Board_Init(void)
+{
+  HAL_Init();
+  ClockInit();
+  GpioInit();
+}
+
+void Board_LedSet(Board_Led led, bool on)
+{
+  HAL_GPIO_WritePin(GPIOD, s_led_pins[led], on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+
+void Board_LedToggle(Board_Led led)
+{
+  HAL_GPIO_TogglePin(GPIOD, s_led_pins[led]);
+}
+
+void Error_Handler(void)
+{
+  __disable_irq();
+  HAL_GPIO_WritePin(GPIOD, s_led_pins[BOARD_LED_RED], GPIO_PIN_SET);
+  for (;;)
+  {
+  }
+}
+
+/* ---- Runtime hooks ---------------------------------------------------- */
+
+/* Linked with -nostartfiles (startup_*.s is the entry point), so crti.o is not
+ * linked and newlib's __libc_init_array still needs this hook. */
+void _init(void);
+void _init(void)
+{
+}
+
+/* ---- HAL hooks -------------------------------------------------------- */
+
+void HAL_MspInit(void)
+{
+  __HAL_RCC_SYSCFG_CLK_ENABLE();
+  __HAL_RCC_PWR_CLK_ENABLE();
+  HAL_NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_0);
+}
+
+/* ---- Interrupt handlers ----------------------------------------------- */
+
+void NMI_Handler(void)
+{
+  Error_Handler();
+}
+
+void HardFault_Handler(void)
+{
+  Error_Handler();
+}
+
+void MemManage_Handler(void)
+{
+  Error_Handler();
+}
+
+void BusFault_Handler(void)
+{
+  Error_Handler();
+}
+
+void UsageFault_Handler(void)
+{
+  Error_Handler();
+}
+
+void SVC_Handler(void)
+{
+}
+
+void DebugMon_Handler(void)
+{
+}
+
+void PendSV_Handler(void)
+{
+}
+
+void SysTick_Handler(void)
+{
+  HAL_IncTick();
+}
+
+void OTG_FS_IRQHandler(void)
+{
+  HAL_PCD_IRQHandler(&hpcd_USB_OTG_FS);
+}

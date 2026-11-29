@@ -1,0 +1,17 @@
+# Build outputs
+firmware/build/
+build/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Editors / OS
+.vscode/*.log
+.vscode/c_cpp_properties.json
+.idea/
+Thumbs.db
+.DS_Store

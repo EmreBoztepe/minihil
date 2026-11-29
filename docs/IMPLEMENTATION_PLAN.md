@@ -1,0 +1,252 @@
+# minihil — Uygulama Planı ve Milestone'lar
+
+> Durum: v1 — 29 Kasım 2026
+> Projenin mimari kararları ve yol haritası için tek geçerli kaynak bu dokümandır.
+
+---
+
+## 1. Hedef
+
+STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL:
+
+- Kullanıcı masaüstü arayüzde HIL kanallarını yapılandırır (PWM/frekans üretimi,
+  ADC ölçümü, DAC çıkışı, dijital I/O, ileride UART/CAN, krank simülasyonu).
+- Yapılandırma (ECU profili) karta USB üzerinden **çalışma anında** gönderilir.
+- İkinci arayüzde test case'leri oluşturulur, kriterlerle koşulur ve PASS/FAIL
+  raporlanır.
+
+## 2. Kararlar
+
+| # | Karar | Gerekçe |
+|---|---|---|
+| **K1** | **Tek genel firmware**, karta bir kez yüklenir. Kanal yapılandırması (ECU profili) USB üzerinden çalışma anında gönderilir. Profil başına kod üretip derleme/flashlama yapılmaz. | ECU değiştirmek için derleme/flash/toolchain gerekmez. Test sırasında parametreler zaten çalışma anında değişecek, profil de aynı kanaldan gider. |
+| **K2** | **Test yürütme host'ta** (Python). Firmware uyaran üretir, ölçer ve zaman damgası verir. Zaman açısından kritik işler firmware'de "kanal tipi" veya "motor" (engine) olarak koşar. | Test mantığı değişince firmware değişmez. Raporlama ve CI host'ta kolay. Kapalı döngü (krank vb.) firmware motorlarıyla eklenir (M9). |
+| **K3** | **Bare-metal, RTOS yok.** Çevre birimleri **STM32 LL** ile kurulur. Mevcut ST USB Device kütüphanesi (HAL PCD üzerinde) korunur. | LL ile pinmux ve timer'lar çalışma anında serbestçe kurulur. USB katmanı zaten çalışıyor ve test edilmiş; TinyUSB'ye geçmenin şimdilik faydası yok. |
+| **K4** | **Zephyr kullanılmaz.** Taşınabilirlik `hil_backend` arayüzü ile sağlanır. | Devicetree derleme anında çözülür, K1 ile çelişir. Asıl donanım arayüzü MCU pinleri değil, HIL kanallarıdır. |
+| **K5** | **Build: CMake + Ninja + arm-none-eabi-gcc** (STM32Cube bundle, 14.3). Flash: `STM32_Programmer_CLI`. Debug: VS Code (STM32Cube eklentisi / ST-LINK GDB server). CubeMX/CubeIDE artık kullanılmaz, `.ioc` sadece referans olarak tutulur. | Komut satırından tekrarlanabilir build, CI'a uygun, IDE bağımsız. |
+| **K6** | **Protokol: ikili (binary), COBS çerçeveleme + CRC-16**, sabit başlık (sürüm, mesaj tipi, sıra no). Payload'lar little-endian sabit yapılar. Okunabilirlik için host'ta `hilctl` CLI. | MCU'da JSON parser gerekmez, boyutlar deterministik, ileride ADC akışı (streaming) için uygun. Hatalı paket sonrası yeniden senkronizasyon COBS ile doğal. |
+| **K7** | **Üç katmanlı yapılandırma (YAML):** `hardware/` (HIL kanalı → MCU kaynağı), `profiles/` (ECU sinyali → HIL kanalı + ölçekleme), `testcases/` (adımlar ve kriterler). Testler yalnızca ECU sinyal isimlerini kullanır. | Kart değişince sadece `hardware/` ve backend değişir. Testler ve profiller korunur. |
+| **K8** | **Host: Python 3.13**, `minihil` paketi (kütüphane + CLI), **PySide6** masaüstü GUI, pydantic şema doğrulama, HTML + JUnit rapor. | Arayüz, runner ve cihaz kütüphanesi tek dilde. `pyserial`, `python-can`, `pyqtgraph` hazır. |
+| **K9** | **Güvenli durum:** Açılışta, bağlantı kopunca, heartbeat zaman aşımında ve `RESET_TO_SAFE` komutunda tüm çıkışlar pasife (DAC 0V, PWM durur, GPIO high-Z) alınır. | ECU'ya kontrolsüz sinyal gitmemeli. |
+| **K10** | **Doğrulama/akıl kontrolü host'ta**, firmware sadece temel kontrolleri yapar ve geçersiz komutu reddeder. | Çakışma tespiti, öneriler ve anlaşılır hata mesajları Python'da çok daha kolay. |
+
+## 3. Mimari
+
+```
+┌──────────────────────── Host (PC, Python) ────────────────────────┐
+│  minihil_gui (PySide6)                                            │
+│    ├─ Profil editörü     ├─ Canlı kanal paneli    ├─ Test editörü │
+│  minihil (kütüphane + CLI: hilctl, minihil run)                   │
+│    ├─ config: hardware / profile / testcase şemaları + validator  │
+│    ├─ runner: adım yürütme, kriter değerlendirme, rapor           │
+│    └─ device: protokol (COBS+CRC), transport (pyserial)           │
+└───────────────────────────────┬───────────────────────────────────┘
+                                │ USB CDC (CN5)
+┌───────────────────────── Firmware (STM32) ────────────────────────┐
+│  core      : ana döngü, zaman (µs sayaç), heartbeat, güvenli durum│
+│  protocol  : COBS, CRC, komut dağıtıcı            (taşınabilir)   │
+│  channels  : kanal yöneticisi + kanal tipleri     (taşınabilir)   │
+│  ──────────── hil_backend.h (donanım soyutlama arayüzü) ───────── │
+│  backend/stm32f4 : LL ile GPIO, ADC, DAC, TIM, (SPI, UART, CAN)   │
+│  platform  : USB CDC (mevcut hil_usb_cdc), clock, startup         │
+└───────────────────────────────────────────────────────────────────┘
+```
+
+### Yapılandırma katmanları
+
+```
+testcases/ecu_x/fan_control.yaml   "COOLANT_TEMP = 90 °C" → "FAN_OUT aktif mi?"
+        │
+profiles/ecu_x.yaml                COOLANT_TEMP → AO1, NTC tablosu (°C → V)
+        │                          FAN_OUT      → DI3
+hardware/stm32f407_disco.yaml      AO1 → DAC1_OUT1 (PA4), 0–3.3 V
+        │                          DI3 → PB1, giriş
+firmware (backend/stm32f4)         PA4 analog mod, DAC kanal 1 enable  ← yalnız burada
+```
+
+### Kanal tipleri (planlanan)
+
+| Tip | Yön | Parametreler | Milestone |
+|---|---|---|---|
+| `gpio_out` | çıkış | seviye | M2 |
+| `gpio_in` | giriş | pull, okuma | M2 |
+| `dac_out` | çıkış | voltaj | M2 |
+| `adc_in` | giriş | örnek sayısı, ortalama | M2 |
+| `pwm_out` | çıkış | frekans, duty | M3 |
+| `freq_in` | giriş | frekans, duty, darbe sayısı | M3 |
+| `uart` | iki yönlü | baud, format, zaman damgalı TX/RX | M7 |
+| `can` | iki yönlü | bitrate, filtre | M7 |
+| `spi_dac_out` | çıkış | harici çok kanallı DAC | M8 |
+| `crank_gen` | çıkış (motor) | diş deseni, rpm | M9 |
+
+## 4. Hedef repo yapısı
+
+```
+mini_hil/
+├── firmware/
+│   ├── CMakeLists.txt
+│   ├── cmake/arm-none-eabi.cmake
+│   ├── boards/stm32f407_disco/    startup, linker script, clock, board init
+│   ├── vendor/                    CMSIS, STM32F4 HAL/LL, ST USB Device lib
+│   ├── src/
+│   │   ├── core/                  main loop, zaman, güvenli durum
+│   │   ├── protocol/              cobs, crc, dispatcher
+│   │   ├── channels/              kanal yöneticisi ve tipleri
+│   │   └── include/hil_backend.h
+│   ├── backend/stm32f4/           LL implementasyonu
+│   ├── platform/stm32f4/          hil_usb_cdc + ST USB glue
+│   └── tests/                     taşınabilir kodun host unit testleri
+├── host/
+│   ├── pyproject.toml
+│   ├── minihil/                   kütüphane + CLI
+│   ├── minihil_gui/               PySide6 uygulaması
+│   └── tests/                     pytest
+├── hardware/                      HIL donanım tanımları (YAML)
+├── profiles/                      ECU profilleri (YAML)
+├── testcases/                     test case'leri (YAML)
+└── docs/
+    ├── IMPLEMENTATION_PLAN.md     (bu doküman)
+    ├── PROTOCOL.md                (M1)
+```
+
+## 5. Milestone'lar
+
+Her milestone için doğrulama seviyeleri ayrı raporlanır:
+**[U]** unit/host test, **[B]** hedef derleme, **[H]** gerçek donanım testi.
+Bir milestone yalnızca tüm kabul kriterleri sağlandığında tamamlanmış sayılır.
+
+### Faz 1 — Uçtan uca ilk dilim (MVP)
+
+#### M0 — Repo ve build temeli
+Amaç: USB CDC echo firmware'ini yeni repoda, CMake ile derleyip flashlamak.
+
+- [x] Yeni repo (`minihil`), `.gitignore`, `.gitattributes` (LF)
+- [x] Dizin yapısı: `boards/`, `platform/`, `src/`, `vendor/`, `tests/`
+- [x] Vendor: CMSIS, STM32F4 HAL/LL **v1.8.5** (ST GitHub, tam LL dahil: `tim`, `adc`, `dac`, `spi`, `usart`…), ST USB Device lib
+- [x] `CMakeLists.txt` + toolchain dosyası + `CMakePresets.json` (`f407-debug`, `f407-release`, `host-tests`). Kendi kodumuzda `-Wall -Wextra -Werror`, `.elf/.hex/.bin` + map
+- [x] `flash` hedefi (`STM32_Programmer_CLI`), VS Code task'ları ve ST-LINK debug yapılandırması
+- [x] `hil_usb_cdc` ve host testleri taşındı, CTest ile koşuyor
+- [x] Board katmanı (`board.c/h`): clock, LED'ler, fault handler'lar. PE3 (LIS3DSH CS) yüksek tutularak PA5–PA7 serbest bırakıldı
+- [x] README
+
+Kabul:
+- [x] [B] Temiz build, Debug ve Release, uyarısız (29.11.2026: Flash 17.3 KB / RAM 9.1 KB, Debug)
+- [x] [U] `hil_usb_cdc` host testleri geçer
+- [ ] [H] Flash sonrası `usb_cdc_echo_test.py` tüm boyutlarda PASS, CN5 çıkar-tak sonrası tekrar PASS
+- [ ] [H] VS Code ST-LINK debug oturumu `main`'de durur
+
+#### M1 — Protokol v1
+Amaç: Host ile firmware arasında güvenilir, sürümlü komut/yanıt kanalı.
+
+- [ ] `docs/PROTOCOL.md`: çerçeve (COBS + CRC-16/CCITT), başlık (sürüm, tip, seq, uzunluk), hata kodları
+- [ ] Firmware: `cobs`, `crc`, dispatcher. Komutlar: `PING`, `GET_INFO` (fw sürümü, board id, protokol sürümü, desteklenen kanal tipleri), `RESET_TO_SAFE`, `HEARTBEAT`
+- [ ] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme), `hilctl ping|info`
+- [ ] Heartbeat zaman aşımı → güvenli durum (K9)
+
+Kabul:
+- [U] COBS/CRC için bilinen vektörler. Bozuk/eksik/aşırı uzun çerçeve sonrası resync
+- [H] 10.000 `PING`: kayıp 0, gecikme istatistiği (ortalama/p99) raporlanır
+- [H] Host süreci öldürülünce firmware heartbeat süresi içinde güvenli duruma geçer
+
+#### M2 — Kanal modeli + temel kanallar (GPIO, DAC, ADC)
+Amaç: Çalışma anında kanal yapılandırma ve ilk loopback ölçümü.
+
+- [ ] `hil_backend.h` arayüzü (pin, gpio, adc, dac)
+- [ ] Kanal yöneticisi: `CONFIGURE` (kanal listesi, atomik uygula veya reddet), `SET`, `READ`, `GET_CONFIG`
+- [ ] Kanal tipleri: `gpio_out`, `gpio_in`, `dac_out`, `adc_in` (çoklu örnek + ortalama)
+- [ ] `hardware/stm32f407_disco.yaml` v0: kullanılabilir pinler, yetenekler, Discovery üzerindeki rezerve/çakışan pinler (UM1472 şemasına göre doğrulanmış)
+- [ ] `hilctl configure|set|read` (ham kanal düzeyi)
+- [ ] Loopback kablolaması dokümanı. Aday: DAC PA4 → ADC PA1, DAC PA5 → ADC PC1, GPIO çıkış → GPIO giriş (şemaya göre doğrulanacak)
+
+Kabul:
+- [U] Kanal yöneticisi mantığı (geçersiz pin/tip reddi, atomik uygulama) mock backend ile
+- [H] DAC→ADC 0–3.0 V taramasında, 0.1 V adımlarla, hata ≤ ±30 mV (ilk hedef, ölçüme göre güncellenir)
+- [H] GPIO loopback: 1000 toggle, hata 0
+- [H] `RESET_TO_SAFE` sonrası tüm çıkışların pasif olduğu ölçülerek gösterilir
+
+#### M3 — Timer kanalları (PWM üretimi, frekans ölçümü)
+- [ ] Backend: timer + kanal + AF eşlemesi, çalışma anında prescaler/ARR hesabı
+- [ ] `pwm_out` (frekans, duty), `freq_in` (input capture: frekans, duty, darbe sayısı, timeout)
+- [ ] Timer paylaşım kuralları `hardware/` dosyasında (aynı timer = aynı frekans)
+
+Kabul:
+- [U] Prescaler/ARR hesaplayıcı: hedef frekans → gerçekleşen frekans hatası tablosu
+- [H] PWM→capture loopback, 10 Hz–100 kHz: frekans hatası < %0.1, duty hatası < %1 (10–90 %)
+- [H] Aynı timer'da çakışan frekans isteği firmware tarafından reddedilir
+
+#### M4 — Host yapılandırma katmanı
+- [ ] pydantic şemaları: `hardware`, `profile`
+- [ ] Validator: pin/yetenek uyumu, timer paylaşımı, aralık sınırları, rezerve pin kullanımı. Anlaşılır hata mesajları
+- [ ] Ölçekleme: mühendislik birimi ↔ voltaj/frekans (lineer, tablo/NTC)
+- [ ] `minihil apply <profile>`: doğrula → `CONFIGURE` gönder → `GET_CONFIG` ile geri oku ve karşılaştır
+- [ ] `profiles/loopback.yaml` örnek profili
+
+Kabul:
+- [U] Geçerli ve kasıtlı hatalı profil örnekleri (her kural için en az bir negatif test)
+- [H] Loopback profili uygulanır, geri okunan konfigürasyon birebir eşleşir
+
+#### M5 — Test runner ve raporlama
+- [ ] Testcase YAML formatı: `profile`, `setup`, `steps` (`set`, `wait`, `measure`, `expect` + tolerans, `timeout`), `teardown`
+- [ ] Runner: adım yürütme, kriter değerlendirme, her adımda ölçülen değerlerin kaydı, hata/timeout ayrımı
+- [ ] Raporlar: HTML + JUnit XML. İzlenebilirlik: fw sürümü, protokol sürümü, hardware/profil/test dosya hash'leri, tarih
+- [ ] `minihil run testcases/loopback/`
+- [ ] `testcases/loopback/`: DAC→ADC, PWM→freq, GPIO testleri + kasıtlı başarısız bir örnek
+
+Kabul:
+- [U] Runner, sahte (simüle) cihazla: PASS, FAIL, timeout, cihaz hatası senaryoları
+- [H] Loopback test seti CLI'dan koşar. Beklenen PASS'lar ve kasıtlı FAIL doğru raporlanır
+
+#### M6 — Masaüstü GUI v1 (PySide6)
+- [ ] Bağlantı paneli: port seçimi, cihaz bilgisi, heartbeat durumu
+- [ ] Profil editörü: pin tablosu. Her pin için yalnız `hardware/` dosyasındaki geçerli seçenekler, canlı validator uyarıları
+- [ ] Canlı kanal paneli: elle set/read, `pyqtgraph` ile grafik
+- [ ] Test editörü/runner: testcase listesi, koşturma, adım adım ilerleme, rapor görüntüleme
+
+Kabul:
+- [H] Profil oluşturma → uygulama → test koşturma → rapor akışının tamamı CLI kullanmadan GUI'den yapılır
+
+**Faz 1 sonu = MVP:** F407 tek başına, 0–3.3 V seviyesinde, uçtan uca çalışan HIL.
+
+### Faz 2 — ECU'ya hazırlık
+
+#### M7 — Haberleşme kanalları (UART, CAN)
+- [ ] `uart` kanalı: zaman damgalı TX/RX tamponları, firmware tarafında istek-yanıt süresi ölçümü
+- [ ] ECU ile UART istek-yanıt (handshake) testi: timeout, bozuk/eşleşmeyen yanıt ayrımı, yanıt süresi istatistiği
+- [ ] `can` kanalı (bxCAN + transceiver, ör. SN65HVD230): gönder, filtreli al, zaman damgası
+- [ ] Host: `python-can` uyumlu arayüz değerlendirmesi
+
+> Not: ECU ile UART handshake erken gerekiyorsa M7'nin UART kısmı M2'den sonraya çekilebilir.
+
+#### M8 — I/O koşullandırma kartı (donanım)
+- [ ] Gereksinim listesi: kanal sayıları, seviye (0–5 V analog, 12 V dijital), ECU çıkış yükleri, koruma
+- [ ] Harici çok kanallı SPI DAC + opamp (ör. AD5676 / DAC8568), 12 V dijital giriş sürücüleri, ECU çıkışları için yük + bölücü + ölçüm
+- [ ] Firmware: `spi_dac_out` kanal tipi. `hardware/minihil_io_rev1.yaml`
+- [ ] Kalibrasyon: kanal başına kazanç/offset, host'ta saklanır
+
+#### M9 — Kapalı döngü ve motorlar
+- [ ] `crank_gen`: timer + DMA ile diş deseni (ör. 60-2), rpm rampası, kam sinyali
+- [ ] Krank açısına senkron yakalama (ECU enjektör/ateşleme çıkışları)
+- [ ] Host tarafında yavaş kapalı döngü (10–100 Hz) basit plant modelleri (ör. sıcaklık)
+
+### Faz 3 — Taşınabilirlik
+
+#### M10 — İkinci kart desteği
+- [ ] Aday: Nucleo-G474RE veya Nucleo-H743ZI
+- [ ] Yeni `backend/` + `boards/` + `hardware/` dosyası. `channels/`, `protocol/`, host ve testler **değişmeden** kalmalı
+- [ ] Loopback test seti ikinci kartta PASS
+
+Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
+
+## 6. Riskler ve açık konular
+
+| Konu | Not |
+|---|---|
+| Discovery üzerindeki kart içi bileşenler | PA4 (audio codec I2S WS), PA5–7 (ivmeölçer SPI), PB6/PB9 (codec I2C), PD12–15 (LED'ler) vb. `hardware/` dosyasında rezerve/uyarılı olarak işaretlenmeli. |
+| ADC doğruluğu | Discovery'de VREF+ = VDD (~3.0 V, regülatöre bağlı). Mutlak doğruluk için VREFINT ile kalibrasyon gerekebilir (M2'de değerlendirilir). |
+| USB CDC gecikmesi | Komut-yanıt gecikmesi ~1 ms mertebesinde. µs hassasiyetli işler firmware'de koşmalı (K2). |
+| Sinyal seviyeleri | 0–3.3 V ECU için yetersiz. M8'e kadar yalnız loopback ve 3.3 V uyumlu hedeflerle test. |
+| Protokol evrimi | Başlıkta sürüm alanı var. Host, uyumsuz firmware sürümünü bağlantıda reddeder. |
+
+## 7. Sıradaki adım
+
+M0'ın donanım doğrulaması (USB echo testi ve debug oturumu) tamamlanınca **M1 (Protokol v1)** başlar.
