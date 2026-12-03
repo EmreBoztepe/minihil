@@ -56,7 +56,11 @@ ctest --preset host-tests
 ```
 
 VS Code'da aynı adımlar `Tasks: Run Task` altında hazır. Debug için
-"Debug firmware (ST-LINK, f407-debug)" yapılandırmasını kullan (STM32Cube eklentisi gerekir).
+"Debug firmware (ST-LINK, f407-debug)" yapılandırmasını kullan (Cortex-Debug eklentisi gerekir,
+araçlar STM32Cube bundle'larından alınır).
+
+ST-LINK GDB server 7.x eski ST-LINK firmware'ini kabul etmez ("ST-LINK firmware upgrade
+required"). Bu durumda ST-LINK firmware'ini `stlink-upgrader` ile güncelle (V2J45M31 ile doğrulandı).
 
 ## Donanımda doğrulama (USB CDC echo)
 
