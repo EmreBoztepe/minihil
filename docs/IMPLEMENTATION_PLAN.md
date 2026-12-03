@@ -23,7 +23,7 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 | **K2** | **Test yürütme host'ta** (Python). Firmware uyaran üretir, ölçer ve zaman damgası verir. Zaman açısından kritik işler firmware'de "kanal tipi" veya "motor" (engine) olarak koşar. | Test mantığı değişince firmware değişmez. Raporlama ve CI host'ta kolay. Kapalı döngü (krank vb.) firmware motorlarıyla eklenir (M9). |
 | **K3** | **Bare-metal, RTOS yok.** Çevre birimleri **STM32 LL** ile kurulur. Mevcut ST USB Device kütüphanesi (HAL PCD üzerinde) korunur. | LL ile pinmux ve timer'lar çalışma anında serbestçe kurulur. USB katmanı zaten çalışıyor ve test edilmiş; TinyUSB'ye geçmenin şimdilik faydası yok. |
 | **K4** | **Zephyr kullanılmaz.** Taşınabilirlik `hil_backend` arayüzü ile sağlanır. | Devicetree derleme anında çözülür, K1 ile çelişir. Asıl donanım arayüzü MCU pinleri değil, HIL kanallarıdır. |
-| **K5** | **Build: CMake + Ninja + arm-none-eabi-gcc** (STM32Cube bundle, 14.3). Flash: `STM32_Programmer_CLI`. Debug: VS Code (STM32Cube eklentisi / ST-LINK GDB server). CubeMX/CubeIDE artık kullanılmaz, `.ioc` sadece referans olarak tutulur. | Komut satırından tekrarlanabilir build, CI'a uygun, IDE bağımsız. |
+| **K5** | **Build: CMake + Ninja + arm-none-eabi-gcc** (STM32Cube bundle, 13.3.1). Flash: `STM32_Programmer_CLI`. Debug: VS Code (Cortex-Debug + ST-LINK GDB server). CubeMX/CubeIDE artık kullanılmaz, `.ioc` sadece referans olarak tutulur. | Komut satırından tekrarlanabilir build, CI'a uygun, IDE bağımsız. |
 | **K6** | **Protokol: ikili (binary), COBS çerçeveleme + CRC-16**, sabit başlık (sürüm, mesaj tipi, sıra no). Payload'lar little-endian sabit yapılar. Okunabilirlik için host'ta `hilctl` CLI. | MCU'da JSON parser gerekmez, boyutlar deterministik, ileride ADC akışı (streaming) için uygun. Hatalı paket sonrası yeniden senkronizasyon COBS ile doğal. |
 | **K7** | **Üç katmanlı yapılandırma (YAML):** `hardware/` (HIL kanalı → MCU kaynağı), `profiles/` (ECU sinyali → HIL kanalı + ölçekleme), `testcases/` (adımlar ve kriterler). Testler yalnızca ECU sinyal isimlerini kullanır. | Kart değişince sadece `hardware/` ve backend değişir. Testler ve profiller korunur. |
 | **K8** | **Host: Python 3.13**, `minihil` paketi (kütüphane + CLI), **PySide6** masaüstü GUI, pydantic şema doğrulama, HTML + JUnit rapor. | Arayüz, runner ve cihaz kütüphanesi tek dilde. `pyserial`, `python-can`, `pyqtgraph` hazır. |
@@ -133,7 +133,7 @@ Kabul:
 - [x] [B] Temiz build, Debug ve Release, uyarısız (29.11.2026: Flash 17.3 KB / RAM 9.1 KB, Debug)
 - [x] [U] `hil_usb_cdc` host testleri geçer
 - [ ] [H] Flash sonrası `usb_cdc_echo_test.py` tüm boyutlarda PASS, CN5 çıkar-tak sonrası tekrar PASS
-- [ ] [H] VS Code ST-LINK debug oturumu `main`'de durur
+- [x] [H] VS Code ST-LINK debug oturumu `main`'de durur (03.12.2026: Cortex-Debug + ST-LINK GDB server 7.11. ST-LINK firmware V2J31 → V2J45M31 güncellemesi gerekti. Flash + verify de donanımda geçti)
 
 #### M1 — Protokol v1
 Amaç: Host ile firmware arasında güvenilir, sürümlü komut/yanıt kanalı.
@@ -249,4 +249,5 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 
 ## 7. Sıradaki adım
 
-M0'ın donanım doğrulaması (USB echo testi ve debug oturumu) tamamlanınca **M1 (Protokol v1)** başlar.
+M0'da yalnız USB echo testi kaldı (CN5 kablosu bekleniyor). Bu sırada donanım gerektirmeyen
+**M1 (Protokol v1)** işlerine (`PROTOCOL.md`, COBS/CRC + unit testler) başlanabilir.

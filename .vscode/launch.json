@@ -2,17 +2,22 @@
   "version": "0.2.0",
   "configurations": [
     {
+      // Requires the Cortex-Debug extension (marus25.cortex-debug).
+      // Uses the ST-LINK GDB server and GDB from the STM32Cube bundles;
+      // update the version folders below if the bundles are upgraded.
       "name": "Debug firmware (ST-LINK, f407-debug)",
-      "type": "stlinkgdbtarget",
+      "type": "cortex-debug",
       "request": "launch",
-      "cwd": "${workspaceFolder}",
+      "cwd": "${workspaceFolder}/firmware",
+      "executable": "${workspaceFolder}/firmware/build/f407-debug/minihil.elf",
       "preLaunchTask": "firmware: build (f407-debug)",
-      "runEntry": "main",
-      "imagesAndSymbols": [
-        {
-          "imageFileName": "${workspaceFolder}/firmware/build/f407-debug/minihil.elf"
-        }
-      ]
+      "servertype": "stlink",
+      "device": "STM32F407VG",
+      "runToEntryPoint": "main",
+      "serverpath": "${env:LOCALAPPDATA}/stm32cube/bundles/stlink-gdbserver/7.11.0+st.1/bin/ST-LINK_gdbserver.exe",
+      "stm32cubeprogrammer": "${env:LOCALAPPDATA}/stm32cube/bundles/programmer/2.20.0/bin",
+      "gdbPath": "${env:LOCALAPPDATA}/stm32cube/bundles/gnu-gdb-for-stm32/13.3.1+st.10/bin/arm-none-eabi-gdb.exe",
+      "armToolchainPath": "${env:LOCALAPPDATA}/stm32cube/bundles/gnu-tools-for-stm32/13.3.1+st.9/bin"
     }
   ]
 }

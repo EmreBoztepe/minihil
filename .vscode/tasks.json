@@ -11,7 +11,8 @@
     {
       "label": "firmware: build (f407-debug)",
       "type": "shell",
-      "command": "cmake --preset f407-debug && cmake --build --preset f407-debug",
+      "command": "cmake --build --preset f407-debug",
+      "dependsOn": "firmware: configure (f407-debug)",
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": ["$gcc"]
     },
@@ -23,11 +24,25 @@
       "problemMatcher": []
     },
     {
+      "label": "host-tests: configure",
+      "type": "shell",
+      "command": "cmake --preset host-tests",
+      "problemMatcher": []
+    },
+    {
+      "label": "host-tests: build",
+      "type": "shell",
+      "command": "cmake --build --preset host-tests",
+      "dependsOn": "host-tests: configure",
+      "problemMatcher": ["$gcc"]
+    },
+    {
       "label": "firmware: host tests",
       "type": "shell",
-      "command": "cmake --preset host-tests && cmake --build --preset host-tests && ctest --preset host-tests",
+      "command": "ctest --preset host-tests",
+      "dependsOn": "host-tests: build",
       "group": "test",
-      "problemMatcher": ["$gcc"]
+      "problemMatcher": []
     }
   ]
 }
