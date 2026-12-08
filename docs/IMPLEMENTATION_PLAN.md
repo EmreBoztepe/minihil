@@ -249,4 +249,6 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 
 ## 7. Sıradaki adım
 
-M0'ın donanım doğrulaması (USB echo testi ve debug oturumu) tamamlanınca **M1 (Protokol v1)** başlar.
+M0'ın donanım doğrulaması (USB echo testi ve debug oturumu) kart erişimi bekliyor.
+**M1 (Protokol v1)** için çerçeveleme ve `PING`/`PONG` mantığı karttan bağımsız
+host testleriyle ilerletilebilir. Donanım kabulü kart erişimiyle tamamlanır.
