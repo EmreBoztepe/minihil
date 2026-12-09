@@ -19,6 +19,8 @@ typedef enum
 void HilUsbCdc_Init(void);
 HilUsbCdc_Status HilUsbCdc_Process(void);
 bool HilUsbCdc_IsConfigured(void);
+/* Changes on each configuration, including a reconnect between main-loop polls. */
+uint32_t HilUsbCdc_GetConfigurationId(void);
 bool HilUsbCdc_CanWrite(void);
 
 /* Copies up to capacity bytes; returns the number copied, or zero if empty. */

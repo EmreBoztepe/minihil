@@ -12,7 +12,7 @@ Mimari, kararlar ve milestone'lar için: [docs/IMPLEMENTATION_PLAN.md](docs/IMPL
 
 ## Durum
 
-**M0: Repo ve build temeli.** Firmware şu an USB CDC echo yapıyor (taşıma katmanı doğrulaması).
+**M1: Protokol v1.** Firmware USB CDC üzerinden `PING` yanıtı üretiyor. PC tarafında `hilctl ping` var.
 
 ## Dizin yapısı
 
@@ -62,7 +62,21 @@ araçlar STM32Cube bundle'larından alınır).
 ST-LINK GDB server 7.x eski ST-LINK firmware'ini kabul etmez ("ST-LINK firmware upgrade
 required"). Bu durumda ST-LINK firmware'ini `stlink-upgrader` ile güncelle (V2J45M31 ile doğrulandı).
 
+## Host protokolü
+
+PC paketini kurmak ve kartsız host testlerini çalıştırmak için:
+
+```powershell
+python -m pip install ./host
+python -m unittest discover -s host/tests -v
+```
+
+`hilctl ping COM5`, `PING` komutunu destekleyen firmware yüklendiğinde USB CDC
+üzerinden protokol yanıtını doğrular.
+
 ## Donanımda doğrulama (USB CDC echo)
+
+Bu M0 testi için `7a68dec` commit'inden derlenmiş ham echo firmware'ini kullan.
 
 1. Firmware'i CN1 (ST-LINK) üzerinden yükle.
 2. PC'yi **CN5** (USB OTG FS, micro-USB) konnektörüne bağla. Yeşil LED yanıp söner, mavi LED USB yapılandırılınca yanar.

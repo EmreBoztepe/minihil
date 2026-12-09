@@ -104,6 +104,7 @@ target_compile_options(startup PRIVATE $<$<COMPILE_LANGUAGE:C>:-w>)
 add_executable(minihil
   $<TARGET_OBJECTS:startup>
   src/app/main.c
+  src/app/usb_protocol.c
   src/protocol/cobs.c
   src/protocol/crc16.c
   src/protocol/frame.c

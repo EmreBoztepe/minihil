@@ -139,12 +139,13 @@ Kabul:
 Amaç: Host ile firmware arasında güvenilir, sürümlü komut/yanıt kanalı.
 
 - [ ] `docs/PROTOCOL.md`: çerçeve (COBS + CRC-16/CCITT), başlık (sürüm, tip, seq, uzunluk), hata kodları — taslak yazıldı (03.12.2026), gözden geçirme bekliyor
-- [ ] Firmware: `cobs`, `crc`, dispatcher. Komutlar: `PING`, `GET_INFO` (fw sürümü, board id, protokol sürümü, desteklenen kanal tipleri), `RESET_TO_SAFE`, `HEARTBEAT` — `src/protocol/`: `cobs`, `crc16`, `frame`, `packet` hazır; dispatcher ve `main` entegrasyonu bekliyor
-- [ ] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme), `hilctl ping|info`
+- [ ] Firmware: `cobs`, `crc16`, `frame`, `packet`, USB CDC komut yönlendirmesi ve `PING` eklendi. `GET_INFO` (fw sürümü, board id, protokol sürümü, desteklenen kanal tipleri), `RESET_TO_SAFE` ve `HEARTBEAT` bekliyor.
+- [ ] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme) ve `hilctl ping` eklendi. `hilctl info` bekliyor.
 - [ ] Heartbeat zaman aşımı → güvenli durum (K9)
 
 Kabul:
 - [x] [U] COBS/CRC için bilinen vektörler. Bozuk/eksik/aşırı uzun çerçeve sonrası resync (03.12.2026: `test_cobs`, `test_crc16`, `test_frame_packet`)
+- [x] [U] `PING` yanıtı bilinen vektörle eşleşir. 255 bayt payload, USB TX meşgul durumu, hatalı paket ve yeniden bağlanma `test_hil_usb_cdc` ile doğrulandı.
 - [ ] [H] 10.000 `PING`: kayıp 0, gecikme istatistiği (ortalama/p99) raporlanır
 - [ ] [H] Host süreci öldürülünce firmware heartbeat süresi içinde güvenli duruma geçer
 
@@ -249,5 +250,5 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 
 ## 7. Sıradaki adım
 
-M0'da yalnız USB echo testi kaldı (CN5 kablosu bekleniyor). Bu sırada donanım gerektirmeyen
-**M1 (Protokol v1)** işlerine (`PROTOCOL.md`, COBS/CRC + unit testler) başlanabilir.
+Kart geldiğinde M0 USB echo testi ve M1 `PING` donanım kabulü yapılacak. Kartsız
+sıradaki iş `GET_INFO` komutu ve `hilctl info`.
