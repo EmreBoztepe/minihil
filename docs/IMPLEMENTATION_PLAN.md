@@ -138,7 +138,7 @@ Kabul:
 #### M1 — Protokol v1
 Amaç: Host ile firmware arasında güvenilir, sürümlü komut/yanıt kanalı.
 
-- [ ] `docs/PROTOCOL.md`: çerçeve (COBS + CRC-16/CCITT), başlık (sürüm, tip, seq, uzunluk), hata kodları — taslak yazıldı (03.12.2026), gözden geçirme bekliyor
+- [ ] [Protokol v1 taslağı](PROTOCOL.md): COBS + CRC-16/CCITT çerçeveleme, başlık (sürüm, paket türü, komut tipi, seq, uzunluk) ve hata kodları. Taslak 03.12.2026'da yazıldı, gözden geçirme bekliyor.
 - [ ] Firmware: `cobs`, `crc16`, `frame`, `packet`, USB CDC komut yönlendirmesi ve `PING` eklendi. `GET_INFO` (fw sürümü, board id, protokol sürümü, desteklenen kanal tipleri), `RESET_TO_SAFE` ve `HEARTBEAT` bekliyor.
 - [ ] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme) ve `hilctl ping` eklendi. `hilctl info` bekliyor.
 - [ ] Heartbeat zaman aşımı → güvenli durum (K9)
