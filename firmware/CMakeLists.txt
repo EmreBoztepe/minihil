@@ -45,6 +45,7 @@ target_compile_options(fw_common INTERFACE
   $<$<CONFIG:Debug>:-Og -g3>
   $<$<CONFIG:Release>:-O2 -g>)
 target_include_directories(fw_common INTERFACE
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/protocol"
   "${BOARD_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/platform/stm32f4"
   "${CMAKE_CURRENT_SOURCE_DIR}/platform/stm32f4/usb")
@@ -103,6 +104,10 @@ target_compile_options(startup PRIVATE $<$<COMPILE_LANGUAGE:C>:-w>)
 add_executable(minihil
   $<TARGET_OBJECTS:startup>
   src/app/main.c
+  src/protocol/cobs.c
+  src/protocol/crc16.c
+  src/protocol/frame.c
+  src/protocol/packet.c
   ${BOARD_DIR}/board.c
   platform/stm32f4/hil_usb_cdc.c
   platform/stm32f4/usb/usb_device.c
