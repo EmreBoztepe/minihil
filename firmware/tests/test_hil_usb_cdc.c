@@ -96,18 +96,20 @@ static void TestPingAfterReconnect(void)
 
 static void TestMaxPingAndBackpressure(void)
 {
+  static const uint8_t empty_ping[] = {0x06, 0x01, 0x01, 0x01, 0x34, 0x12, 0x03, 0x21, 0xEB, 0x00};
+  static const uint8_t empty_reply[] = {0x06, 0x01, 0x02, 0x01, 0x34, 0x12, 0x03, 0xF3, 0x05, 0x00};
   uint8_t payload[PACKET_MAX_PAYLOAD];
   for (size_t i = 0U; i < sizeof(payload); ++i)
   {
     payload[i] = (uint8_t)i;
   }
 
-  PacketHeader header = {PROTOCOL_VERSION, PROTOCOL_KIND_REQUEST, PROTOCOL_MSG_PING, 0x1234U, sizeof(payload)};
-  uint8_t requests[FRAME_MAX_WIRE_SIZE + sizeof(s_ping_request)];
+  PacketHeader header = {PROTOCOL_VERSION, PROTOCOL_KIND_REQUEST, PROTOCOL_MSG_PING, 0x4321U, sizeof(payload)};
+  uint8_t requests[FRAME_MAX_WIRE_SIZE + sizeof(empty_ping)];
   size_t request_length = 0U;
   assert(Packet_EncodeFrame(&header, payload, requests, sizeof(requests), &request_length));
-  memcpy(&requests[request_length], s_ping_request, sizeof(s_ping_request));
-  request_length += sizeof(s_ping_request);
+  memcpy(&requests[request_length], empty_ping, sizeof(empty_ping));
+  request_length += sizeof(empty_ping);
 
   header.kind = PROTOCOL_KIND_RESPONSE;
   uint8_t reply[FRAME_MAX_WIRE_SIZE];
@@ -158,8 +160,8 @@ static void TestMaxPingAndBackpressure(void)
 
   assert(PollProtocol() == HIL_USB_CDC_OK);
   assert(PollProtocol() == HIL_USB_CDC_OK);
-  assert(s_last_tx_length == sizeof(s_ping_reply));
-  assert(memcmp(s_last_tx, s_ping_reply, sizeof(s_ping_reply)) == 0);
+  assert(s_last_tx_length == sizeof(empty_reply));
+  assert(memcmp(s_last_tx, empty_reply, sizeof(empty_reply)) == 0);
 }
 
 static void TestRejectedPackets(void)
