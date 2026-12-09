@@ -138,15 +138,15 @@ Kabul:
 #### M1 — Protokol v1
 Amaç: Host ile firmware arasında güvenilir, sürümlü komut/yanıt kanalı.
 
-- [ ] `docs/PROTOCOL.md`: çerçeve (COBS + CRC-16/CCITT), başlık (sürüm, tip, seq, uzunluk), hata kodları
-- [ ] Firmware: `cobs`, `crc`, dispatcher. Komutlar: `PING`, `GET_INFO` (fw sürümü, board id, protokol sürümü, desteklenen kanal tipleri), `RESET_TO_SAFE`, `HEARTBEAT`
+- [ ] `docs/PROTOCOL.md`: çerçeve (COBS + CRC-16/CCITT), başlık (sürüm, tip, seq, uzunluk), hata kodları — taslak yazıldı (03.12.2026), gözden geçirme bekliyor
+- [ ] Firmware: `cobs`, `crc`, dispatcher. Komutlar: `PING`, `GET_INFO` (fw sürümü, board id, protokol sürümü, desteklenen kanal tipleri), `RESET_TO_SAFE`, `HEARTBEAT` — `src/protocol/`: `cobs`, `crc16`, `frame`, `packet` hazır; dispatcher ve `main` entegrasyonu bekliyor
 - [ ] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme), `hilctl ping|info`
 - [ ] Heartbeat zaman aşımı → güvenli durum (K9)
 
 Kabul:
-- [U] COBS/CRC için bilinen vektörler. Bozuk/eksik/aşırı uzun çerçeve sonrası resync
-- [H] 10.000 `PING`: kayıp 0, gecikme istatistiği (ortalama/p99) raporlanır
-- [H] Host süreci öldürülünce firmware heartbeat süresi içinde güvenli duruma geçer
+- [x] [U] COBS/CRC için bilinen vektörler. Bozuk/eksik/aşırı uzun çerçeve sonrası resync (03.12.2026: `test_cobs`, `test_crc16`, `test_frame_packet`)
+- [ ] [H] 10.000 `PING`: kayıp 0, gecikme istatistiği (ortalama/p99) raporlanır
+- [ ] [H] Host süreci öldürülünce firmware heartbeat süresi içinde güvenli duruma geçer
 
 #### M2 — Kanal modeli + temel kanallar (GPIO, DAC, ADC)
 Amaç: Çalışma anında kanal yapılandırma ve ilk loopback ölçümü.

@@ -12,3 +12,20 @@ target_compile_options(test_hil_usb_cdc PRIVATE ${PROJECT_WARNINGS})
 # Tests use assert(); keep it enabled in every configuration.
 target_compile_options(test_hil_usb_cdc PRIVATE -UNDEBUG)
 add_test(NAME hil_usb_cdc COMMAND test_hil_usb_cdc)
+
+# Portable protocol code (src/protocol): no mocks needed.
+set(PROTOCOL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/protocol")
+add_library(protocol_under_test STATIC
+  ${PROTOCOL_DIR}/cobs.c
+  ${PROTOCOL_DIR}/crc16.c
+  ${PROTOCOL_DIR}/frame.c
+  ${PROTOCOL_DIR}/packet.c)
+target_include_directories(protocol_under_test PUBLIC "${PROTOCOL_DIR}")
+target_compile_options(protocol_under_test PRIVATE ${PROJECT_WARNINGS})
+
+foreach(test_name cobs crc16 frame_packet)
+  add_executable(test_${test_name} test_${test_name}.c)
+  target_link_libraries(test_${test_name} PRIVATE protocol_under_test)
+  target_compile_options(test_${test_name} PRIVATE ${PROJECT_WARNINGS} -UNDEBUG)
+  add_test(NAME ${test_name} COMMAND test_${test_name})
+endforeach()
