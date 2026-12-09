@@ -1,12 +1,15 @@
 # Native host tests. The real platform sources are compiled against small
 # mocks of the vendor/CMSIS headers in mocks/.
 set(PLATFORM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../platform/stm32f4")
+set(APP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/app")
 
 add_executable(test_hil_usb_cdc
   test_hil_usb_cdc.c
+  ${APP_DIR}/usb_protocol.c
   ${PLATFORM_DIR}/hil_usb_cdc.c)
 target_include_directories(test_hil_usb_cdc PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/mocks"
+  "${APP_DIR}"
   "${PLATFORM_DIR}")
 target_compile_options(test_hil_usb_cdc PRIVATE ${PROJECT_WARNINGS})
 # Tests use assert(); keep it enabled in every configuration.
@@ -22,6 +25,7 @@ add_library(protocol_under_test STATIC
   ${PROTOCOL_DIR}/packet.c)
 target_include_directories(protocol_under_test PUBLIC "${PROTOCOL_DIR}")
 target_compile_options(protocol_under_test PRIVATE ${PROJECT_WARNINGS})
+target_link_libraries(test_hil_usb_cdc PRIVATE protocol_under_test)
 
 foreach(test_name cobs crc16 frame_packet)
   add_executable(test_${test_name} test_${test_name}.c)

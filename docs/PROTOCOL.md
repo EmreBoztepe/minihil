@@ -86,8 +86,9 @@ Kontrol değeri: `"123456789"` → `0x29B1`.
 - Akış kontrolü USB tarafından sağlanır. Firmware yanıt gönderemediği sürece yeni bayt
   okumaz, host tarafı bekler. Çerçeve kaybolmaz.
 - **Host varsayılanları:** yanıt zaman aşımı 100 ms, en çok 3 yeniden deneme. Yeniden
-  denemede aynı `seq` kullanılır, öncesinde bir `0x00` gönderilir. Beklenmeyen `seq` ile
-  gelen yanıtlar (ör. geç kalmış ilk deneme) atılır.
+  denemede aynı `seq` kullanılır, öncesinde bir `0x00` gönderilir. Beklenen `seq` ve
+  `msg_type` ile gelen ilk geçerli yanıt, önceki bir denemeye ait olsa da kabul edilir.
+  Beklenmeyen `seq` veya `msg_type` ile gelen yanıtlar atılır.
 - v1'deki tüm komutlar **idempotent**tir. Aynı isteğin iki kez işlenmesi zararsızdır.
 
 ## 6. Hata işleme

@@ -17,6 +17,7 @@ static uint8_t s_rx_buffer[HIL_USB_CDC_PACKET_SIZE];
 static uint8_t s_tx_buffer[HIL_USB_CDC_PACKET_SIZE];
 static volatile uint32_t s_rx_length;
 static volatile uint32_t s_rx_offset;
+static volatile uint32_t s_configuration_id;
 static volatile bool s_configured;
 static volatile bool s_tx_busy;
 static volatile bool s_rx_rearm;
@@ -47,6 +48,7 @@ void HilUsbCdc_Init(void)
 void HilUsbCdc_OnConfigured(void)
 {
   HilUsbCdc_OnDeInit();
+  ++s_configuration_id;
   s_configured = true;
   /* The ST class arms the first OUT reception after its Init callback. */
 }
@@ -72,6 +74,11 @@ bool HilUsbCdc_IsConfigured(void)
   bool configured = IsConfigured();
   __set_PRIMASK(irq_state);
   return configured;
+}
+
+uint32_t HilUsbCdc_GetConfigurationId(void)
+{
+  return s_configuration_id;
 }
 
 bool HilUsbCdc_CanWrite(void)
