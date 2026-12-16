@@ -169,9 +169,12 @@ Kabul:
 - [x] [U] `GET_INFO` yanıt düzeni, istekte payload → `BAD_LEN`, `host_link` üzerinden uçtan uca çerçeve (`test_commands`, `test_hil_usb_cdc`). Host: PROTOCOL.md örnek dizileri, bozuk yanıt ve farklı protokol sürümü reddi (`test_get_info`) (16.12.2026)
 - [x] [U] Watchdog: açılışta kapalı, yalnız HEARTBEAT besler, tam süre dolunca tetiklenir (ms sayacı başa dönerken de), `timeout_ms = 0` kapatır, sınırlar 100/10000 ms. `RESET_TO_SAFE` watchdog'a dokunmaz. Sayaçlar doyumlu. USB kopunca `LINK_DISCONNECT` (`test_commands`, `test_hil_usb_cdc`). Host: `test_heartbeat` (16.12.2026)
 - [x] [B] `f407-debug`, `f407-release` (UART) ve `f407-usb-debug` uyarısız derlenir (16.12.2026: UART Debug Flash 8.5 KB / RAM 4.2 KB)
-- [ ] [H] UART üzerinden `hilctl ping` PASS (3.3 V USB-UART çevirici, PA2/PA3, 921600 baud)
-- [ ] [H] 10.000 `PING`: kayıp 0, gecikme istatistiği (ortalama/p99) raporlanır
-- [ ] [H] Host süreci öldürülünce firmware heartbeat süresi içinde güvenli duruma geçer
+- [x] [U] `hilctl ping --count N --size S`: değişen payload, yeniden deneme de kayıp sayılır (çıkış kodu 1), nearest-rank p99. `Device` port timeout'unu yalnız açılışta bir kez ayarlar (`test_ping`) (16.12.2026)
+- [ ] [H] UART üzerinden `hilctl ping` PASS (3.3 V USB-UART çevirici, PA2/PA3, 921600 baud). 16.12.2026: ST-LINK VCP (COM3) üzerinden yanıt yok. VCP'nin PA2/PA3'e bağlı olmaması ya da 921600 baud'u desteklememesi olabilir, ayrılmadı. Çevirici ile yapılacak
+- [x] [H] 10.000 `PING`: kayıp 0, gecikme istatistiği raporlanır. 16.12.2026, **USB CDC** (`f407-usb-debug`, COM6): 32 B → ort. 0.285 / p99 0.384 / maks 0.800 ms; 255 B → ort. 1.441 / p99 1.626 / maks 3.085 ms. İkisinde de 10.000 OK, 0 hata, 0 yeniden deneme, CRC/çerçeve hata sayacı 0. UART ile tekrarı yukarıdaki maddeyle birlikte yapılır
+- [x] [H] Host süreci öldürülünce firmware heartbeat süresi içinde güvenli duruma geçer. 16.12.2026, USB CDC: `hilctl heartbeat --timeout-ms 500` süreci zorla sonlandırıldı, 770 ms sonra durum `POWER_ON` → `HEARTBEAT_TIMEOUT`. `hilctl ping | info | heartbeat` de USB üzerinden kartta PASS
+
+Not: İlk 10.000 PING denemesinde gecikme ~36 ms çıktı. Sebep host tarafıydı: Windows'ta pyserial'de port timeout'unu değiştirmek portu yeniden yapılandırıyor (USB CDC'de ~18 ms), `Device` bunu her istekte iki kez yapıyordu. Düzeltildi: timeout açılışta bir kez 10 ms'ye ayarlanır, yanıt süresi `Device` içinde izlenir.
 
 #### M2 — Kanal modeli + temel kanallar (GPIO, DAC, ADC)
 Amaç: Çalışma anında kanal yapılandırma ve ilk loopback ölçümü.
@@ -281,15 +284,14 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 | Discovery üzerindeki kart içi bileşenler | PA4 (audio codec I2S WS), PA5–7 (ivmeölçer SPI), PB6/PB9 (codec I2C), PD12–15 (LED'ler) vb. `hardware/` dosyasında rezerve/uyarılı olarak işaretlenmeli. PA2/PA3 (USART2) host bağlantısına ayrılmıştır. |
 | ADC doğruluğu | Discovery'de VREF+ = VDD (~3.0 V, regülatöre bağlı). Mutlak doğruluk için VREFINT ile kalibrasyon gerekebilir (M2'de değerlendirilir). |
 | Host bağlantısı hızı | UART 921600 baud ≈ 90 KB/s; en büyük çerçeve (266 B) ≈ 2.9 ms. Komut/yanıt için yeterli, ileride ADC akışı (streaming) için sınır olabilir: o zaman daha yüksek baud (F4'te APB2 üzerindeki USART ile birkaç Mbaud) veya USB build değerlendirilir. µs hassasiyetli işler her durumda firmware'de koşar (K2). F407'de APB1 42 MHz ile 921600 baud'un hatası ≈ %0.9 (tolerans içinde). |
-| Discovery'de host UART bağlantısı | Kart üzerinde USART2'ye bağlı bir USB-seri köprü yok gibi görünüyor (DISC1'deki ST-LINK/V2-A VCP'sinin hedefe bağlı olup olmadığı kart gelince UM1472'den doğrulanacak). Varsayılan çözüm: harici 3.3 V USB-UART çevirici (çevirici TX → PA3, RX → PA2, GND). 5 V TTL çevirici kullanılmamalı. |
+| Discovery'de host UART bağlantısı | Kart üzerinde USART2'ye bağlı bir USB-seri köprü yok gibi görünüyor. 16.12.2026: ST-LINK VCP'si (COM3) PC'de görünüyor ama UART build'i ona 921600 baud'da yanıt vermedi. Bağlantı yok mu, baud mu desteklenmiyor, UM1472'den doğrulanacak. Varsayılan çözüm: harici 3.3 V USB-UART çevirici (çevirici TX → PA3, RX → PA2, GND). 5 V TTL çevirici kullanılmamalı. |
 | Sinyal seviyeleri | 0–3.3 V ECU için yetersiz. M8'e kadar yalnız loopback ve 3.3 V uyumlu hedeflerle test. |
 | Protokol evrimi | Başlıkta sürüm alanı var. Host, uyumsuz firmware sürümünü bağlantıda reddeder. |
 | CAN host bağlantısı (K12) | Host trafiği asla test edilen ECU'nun CAN bus'ına konmaz: bus yükünü ve ECU davranışını değiştirir, ID'ler çakışabilir. Ayrı CAN çevre birimi (F407'de CAN1/CAN2) ve ayrı bus gerekir. Kartta transceiver, PC'de USB-CAN adaptörü (PCAN, Kvaser, CANable vb.) gerekir. 1 Mbit/s klasik CAN + ISO-TP ile pratikte ≈ 40–60 KB/s, komut/yanıt için yeterli. Bağlantı kopması heartbeat (K9) ile yakalanır. |
 
 ## 7. Sıradaki adım
 
-M1'in kartsız yapılabilecek kodu tamam. Kart geldiğinde UART (PA2/PA3 + 3.3 V USB-UART
-çevirici) üzerinden M1 donanım kabulü yapılacak: `hilctl ping`, `hilctl info`, heartbeat
-zaman aşımı. Kartsız sıradaki işler: PROTOCOL.md v1'in gözden geçirilmesi, 10.000 `PING`
-kabulü için gecikme istatistiği veren araç (`hilctl ping --count`), ardından M2'nin kartsız
-kısımları (`hil_backend.h`, kanal yöneticisi ve mock backend testleri).
+M1 donanım kabulü USB CDC üzerinden yapıldı (16.12.2026): 10.000 `PING` ve heartbeat zaman
+aşımı kartta PASS. M1'de kalanlar: UART transport'unun donanım doğrulaması (3.3 V USB-UART
+çevirici, PA2/PA3; 10.000 `PING` UART ile tekrarlanır) ve PROTOCOL.md v1'in gözden geçirilmesi.
+Ardından M2'nin kartsız kısımları: `hil_backend.h`, kanal yöneticisi ve mock backend testleri.

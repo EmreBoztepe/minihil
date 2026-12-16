@@ -109,7 +109,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 <header class="band">
  <div class="wrap">
   <h1>miniHIL mimari durumu</h1>
-  <p class="lead">Protokol v1'in ilk dilimi kodda hazır: <code>PING</code>, UART (DMA) sürücüsüyle birlikte derleniyor ve protokol yolu unit testlerden geçiyor, ama donanımda henüz denenmedi. M1'in kartsız yapılabilen kodu tamam: <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum da eklendi. Sırada kart gelince UART üzerinden donanım kabulü, kartsız tarafta M2'nin kanal modeli var.</p>
+  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. M1'de UART transport'unun donanım doğrulaması ve PROTOCOL.md gözden geçirmesi kaldı, sonra M2'nin kanal modeli.</p>
   <div class="figs" id="figs"></div>
   <nav class="scroll"><a href="#mimari">Mimari</a><a href="#milestone">Milestone'lar</a><a href="#sozlesme">Sözleşmeler</a><a href="#katman">Yapılandırma</a><a href="#karar">Kararlar</a></nav>
  </div>
@@ -173,7 +173,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 </section>
 
 <footer class="band">
- <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.2 ve kod, son güncelleme: HEARTBEAT ve güvenli durum eklendi, 16 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
+ <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.2 ve kod, son güncelleme: M1 donanım kabulü USB CDC üzerinden, 16 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
 </footer>
 
 <script>
@@ -189,7 +189,7 @@ const M=[
   ['plan','Canlı kanal paneli: set/read, pyqtgraph grafik','M6'],
   ['plan','Test editörü ve runner ekranı, rapor görüntüleme','M6']],f:'host/minihil_gui/'},
  {id:'cli',x:140,y:56,w:112,h:54,n:'CLI',s:'hilctl',side:'Host',items:[
-  ['ok','hilctl ping (--baud, varsayılan 921600)'],
+  ['ok','hilctl ping (--baud, varsayılan 921600; --count ile kayıp ve gecikme istatistiği)'],
   ['ok','hilctl info: kart, firmware, protokol sürümü, UID'],
   ['ok','hilctl heartbeat, hilctl safe'],
   ['plan','hilctl configure | set | read','M2'],
@@ -345,9 +345,10 @@ const MS=[
   ['ok','[U] GET_INFO düzeni, uçtan uca çerçeve, sürüm uyuşmazlığı reddi'],
   ['ok','[U] Watchdog, RESET_TO_SAFE, sayaçlar, USB kopunca güvenli durum'],
   ['ok','[B] f407-debug, f407-release, f407-usb-debug uyarısız'],
-  ['plan','[H] UART üzerinden hilctl ping (3.3 V USB-UART, PA2/PA3)'],
-  ['plan','[H] 10.000 PING: kayıp 0, ortalama ve p99 gecikme'],
-  ['plan','[H] Host süreci öldürülünce heartbeat süresinde güvenli durum']]},
+  ['ok','[U] hilctl ping --count: kayıp, yeniden deneme, p99'],
+  ['plan','[H] UART üzerinden hilctl ping (3.3 V USB-UART, PA2/PA3). ST-LINK VCP yanıt vermedi'],
+  ['ok','[H] 10.000 PING, USB CDC: 0 kayıp, ort. 0.29 ms, p99 0.38 ms (32 B). UART ile tekrar bekliyor'],
+  ['ok','[H] Host süreci öldürülünce güvenli duruma geçer (USB CDC, 500 ms watchdog)']]},
  {id:'M2',t:'Kanal modeli ve temel kanallar',sub:'GPIO, DAC, ADC',m:['channels','hal','backend','hostlink','core','device','cli'],items:[
   ['plan','hil_backend.h: pin, gpio, adc, dac'],['plan','Kanal yöneticisi: CONFIGURE (atomik), SET, READ, GET_CONFIG'],
   ['plan','gpio_out, gpio_in, dac_out, adc_in (çoklu örnek + ortalama)'],['plan','hardware/stm32f407_disco.yaml v0, rezerve pinler'],
@@ -490,7 +491,7 @@ function renderStatic(){
  const m1=MS[1].items,m1d=m1.filter(i=>i[0]==='ok').length;
  document.getElementById('figs').innerHTML=[
   [`${c('ok')} ✅`,'modül tamamen kodda'],[`${c('chg')} 🔁`,'modül K12 ile değişecek'],[`${c('plan')} ⏳`,'modülde iş var'],
-  [`${m1d}/${m1.length}`,'M1 maddesi tamam'],['0/3','M1 donanım kriteri (kart bekleniyor)']
+  [`${m1d}/${m1.length}`,'M1 maddesi tamam'],['2/3','M1 donanım kriteri (UART kaldı)']
  ].map(([b,s])=>`<div class="fig"><b>${b}</b><span>${s}</span></div>`).join('');
  document.getElementById('contracts').innerHTML=CT.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td>${SY[r[2]]} ${esc(r[3])}</td></tr>`).join('');
  document.getElementById('layers').innerHTML=LY.map((r,i)=>`${i?'<div class="down" aria-hidden="true">↓</div>':''}<div class="layer"><span class="who">${esc(r[2])}</span><b><code>${esc(r[0])}</code></b><span>${esc(r[1])}</span></div>`).join('');
