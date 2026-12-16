@@ -12,7 +12,7 @@ STM32F407 Discovery, ileride başka kartlar da desteklenecek.
 ## Temel kararlar (özet)
 
 - Tek genel firmware. ECU profili (kanal yapılandırması) host bağlantısı üzerinden **çalışma anında** gönderilir. Profil başına kod üretip derleme yok.
-- Host bağlantısı varsayılan olarak **UART** (K11): her kartta erişilebilir. Protokol `host_transport.h` üzerinden transport'tan bağımsız. USB CDC, USB device'ı olan kartlarda derleme seçeneği (`MINIHIL_HOST_LINK=usb`).
+- Host bağlantısı varsayılan olarak **UART** (K11): her kartta erişilebilir. Protokol `host_transport.h` üzerinden transport'tan bağımsız. USB CDC, USB device'ı olan kartlarda derleme seçeneği (`MINIHIL_HOST_LINK=usb`). Hedef mimari (K12): soyutlama paket seviyesinde, akış transport'ları COBS, CAN ISO-TP kullanır. Kodu CAN'li ilk kartla yazılır.
 - Test yürütme host'ta (Python). Firmware uyaran üretir ve ölçer. Zaman kritik işler (ör. krank simülasyonu) firmware'de kanal tipi veya motor olarak koşar.
 - Bare-metal, RTOS yok. Çevre birimleri çalışma anında **STM32 LL** ile kurulur. ST USB Device lib yalnız USB host bağlantısı seçeneği için korunur. Zephyr ve CubeMX kullanılmaz.
 - Protokol: COBS + CRC-16, ikili ve sürümlü (M1'de `docs/PROTOCOL.md`).

@@ -1,6 +1,6 @@
 # minihil — Uygulama Planı ve Milestone'lar
 
-> Durum: v1.1 — 16 Aralık 2026 (K11: host bağlantısı UART)
+> Durum: v1.2 — 16 Aralık 2026 (K11: host bağlantısı UART, K12: paket seviyesinde transport soyutlaması)
 > Projenin mimari kararları ve yol haritası için tek geçerli kaynak bu dokümandır.
 
 ---
@@ -30,6 +30,7 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 | **K9** | **Güvenli durum:** Açılışta, bağlantı kopunca, heartbeat zaman aşımında ve `RESET_TO_SAFE` komutunda tüm çıkışlar pasife (DAC 0V, PWM durur, GPIO high-Z) alınır. | ECU'ya kontrolsüz sinyal gitmemeli. |
 | **K10** | **Doğrulama/akıl kontrolü host'ta**, firmware sadece temel kontrolleri yapar ve geçersiz komutu reddeder. | Çakışma tespiti, öneriler ve anlaşılır hata mesajları Python'da çok daha kolay. |
 | **K11** | **Host bağlantısı varsayılan olarak UART** (8N1, akış kontrolü yok, F407'de USART2 PA2/PA3 + DMA, 921600 baud). Protokol katmanı `host_transport.h` arayüzü üzerinden transport'tan bağımsızdır. USB CDC, USB device'ı olan kartlar için derleme seçeneği olarak kalır (`MINIHIL_HOST_LINK=usb`, `f407-usb-debug`). (16.12.2026, K1/K3'ü günceller) | Her kartta USB device portu yok, ama UART neredeyse her kartta erişilebilir (Nucleo'larda ST-LINK VCP olarak). COBS bayt akışı için tasarlandığından protokol değişmez. Bağlantı kopması USB'deki gibi algılanamaz, heartbeat (K9) ile yakalanır. |
+| **K12** | **Host bağlantısı soyutlaması paket seviyesindedir** (hedef mimari, kod CAN'li ilk kartla yazılır). Komutlar ve paket formatı (başlık + payload + CRC) her transport'ta aynıdır. Altında bir `packet_link` arayüzü (paket gönder/al) bulunur. Akış transport'ları (UART, USB CDC, ileride TCP) paketleri COBS ile çerçeveler (`StreamLink`). Mesaj tabanlı transport'lar kendi sınırlarını kullanır: CAN için **ISO-TP** (ISO 15765-2), ileride UDP. Paket CRC'si her transport'ta korunur. Host tarafı aynı yapıdadır: `Device(link)` → `SerialLink` / `CanIsoTpLink` (`python-can` + `can-isotp`). Bayt akışı transport'u DMA ile ya da kesmeyle beslenebilir, arayüz DMA varsaymaz. (16.12.2026) | Bazı kartlarda UART pini de olmayabilir, haberleşme CAN ile gerekebilir. CAN bayt akışı değil, 8/64 baytlık mesajlardır. Bu yüzden soyutlama bayt akışında değil paket seviyesinde olmalıdır. Aynı desen UDS (CAN'de ISO-TP, Ethernet'te DoIP) ve ASAM XCP'de (on CAN / SxI / Ethernet / USB) kullanılır. Bugünkü `host_transport.h` bayt akışı arayüzü `StreamLink`'in altında aynen kalır. Komut işleme (`Dispatch`) zaten paket seviyesinde olduğu için refactor küçüktür ve test edilebilir CAN donanımı olmadan yapılmaz. |
 
 ## 3. Mimari
 
@@ -52,6 +53,22 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 │  platform  : host_transport (UART+DMA / USB CDC), clock, startup  │
 └───────────────────────────────────────────────────────────────────┘
 ```
+
+### Host bağlantısı katmanları (K11, K12)
+
+```
+  Komutlar (PING, GET_INFO, CONFIGURE, ...)          ← transport'tan bağımsız
+  Paket: başlık + payload + CRC-16                   ← transport'tan bağımsız
+  ───────────── packet_link (paket gönder/al) ─────────────  ← K12, CAN'li kartla
+  StreamLink (COBS)                     IsoTpLink (ISO 15765-2)      (ileride) UdpLink
+    │                                     │
+  host_transport.h (bayt akışı)         CAN sürücüsü (bxCAN, FDCAN, ...)
+    ├─ UART: DMA veya RX/TX kesmesi
+    └─ USB CDC
+```
+
+Bugün kodda `packet_link` katmanı yoktur: `host_link`, COBS çerçevelemeyi doğrudan
+`host_transport.h` üzerinde yapar. Bu, `StreamLink`'in bugünkü halidir.
 
 ### Yapılandırma katmanları
 
@@ -218,7 +235,7 @@ Kabul:
 #### M7 — Haberleşme kanalları (UART, CAN)
 - [ ] `uart` kanalı: zaman damgalı TX/RX tamponları, firmware tarafında istek-yanıt süresi ölçümü
 - [ ] ECU ile UART istek-yanıt (handshake) testi: timeout, bozuk/eşleşmeyen yanıt ayrımı, yanıt süresi istatistiği
-- [ ] `can` kanalı (bxCAN + transceiver, ör. SN65HVD230): gönder, filtreli al, zaman damgası
+- [ ] `can` kanalı (bxCAN + transceiver, ör. SN65HVD230): gönder, filtreli al, zaman damgası. ECU'ya giden bu kanal, CAN host bağlantısıyla (K12) aynı çevre birimini ve bus'ı paylaşmaz
 - [ ] Host: `python-can` uyumlu arayüz değerlendirmesi
 
 > Not: ECU ile UART handshake erken gerekiyorsa M7'nin UART kısmı M2'den sonraya çekilebilir.
@@ -240,8 +257,20 @@ Kabul:
 - [ ] Aday: Nucleo-G474RE veya Nucleo-H743ZI
 - [ ] Yeni `backend/` + `boards/` + `hardware/` dosyası. `channels/`, `protocol/`, host ve testler **değişmeden** kalmalı
 - [ ] Loopback test seti ikinci kartta PASS
+- [ ] Kartın host bağlantısı (K11/K12): UART varsa o kartın `host_uart` implementasyonu. DMA yoksa RX kesmeyle halka tampona yazar (`rx_ring` aynen kullanılır), TX kesmeyle veya bayt bayt gönderilir. Baud kartın `board.h` dosyasında, MCU'nun kaldırabileceği değere göre seçilir
 
-Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
+**CAN host bağlantısı (K12).** CAN ile haberleşmesi gereken ilk kart gelince yapılır. O kart M10'dan önce gelirse bu bölüm öne çekilir.
+- [ ] Firmware: `packet_link` arayüzü. Bugünkü COBS + `host_transport` yolu `StreamLink` olur, `host_link` yalnız paketlerle çalışır
+- [ ] Firmware: ISO-TP (ISO 15765-2) ile `IsoTpLink`. Tekli/ilk/ardışık çerçeve ve akış kontrolü. İstek/yanıt CAN ID'leri ve bitrate kartın `board.h` dosyasında
+- [ ] Host: `Device(link)` ayrımı. `SerialLink` (pyserial + COBS) ve `CanIsoTpLink` (`python-can` + `can-isotp`). `hilctl --link serial|can` ve CAN arayüz/kanal/ID seçenekleri
+- [ ] `PROTOCOL.md`: transport bölümüne CAN/ISO-TP eşlemesi (ID'ler, padding, akış kontrolü parametreleri)
+
+Kabul:
+- [U] ISO-TP segmentasyon ve birleştirme: 0, 7, 8, 62, 263 bayt paketler. Kayıp veya sıra dışı ardışık çerçeve sonrası toparlanma
+- [U] Aynı komut testleri `StreamLink` ve `IsoTpLink` üzerinde değişmeden geçer
+- [H] CAN üzerinden 10.000 `PING`: kayıp 0, gecikme istatistiği raporlanır
+
+Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir. İstisna: `packet_link` refactor'ı (K12) tek seferlik ve ayrı commit'tir. Komutlar ve paket kodu bu refactor'da da değişmez.
 
 ## 6. Riskler ve açık konular
 
@@ -253,6 +282,7 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 | Discovery'de host UART bağlantısı | Kart üzerinde USART2'ye bağlı bir USB-seri köprü yok gibi görünüyor (DISC1'deki ST-LINK/V2-A VCP'sinin hedefe bağlı olup olmadığı kart gelince UM1472'den doğrulanacak). Varsayılan çözüm: harici 3.3 V USB-UART çevirici (çevirici TX → PA3, RX → PA2, GND). 5 V TTL çevirici kullanılmamalı. |
 | Sinyal seviyeleri | 0–3.3 V ECU için yetersiz. M8'e kadar yalnız loopback ve 3.3 V uyumlu hedeflerle test. |
 | Protokol evrimi | Başlıkta sürüm alanı var. Host, uyumsuz firmware sürümünü bağlantıda reddeder. |
+| CAN host bağlantısı (K12) | Host trafiği asla test edilen ECU'nun CAN bus'ına konmaz: bus yükünü ve ECU davranışını değiştirir, ID'ler çakışabilir. Ayrı CAN çevre birimi (F407'de CAN1/CAN2) ve ayrı bus gerekir. Kartta transceiver, PC'de USB-CAN adaptörü (PCAN, Kvaser, CANable vb.) gerekir. 1 Mbit/s klasik CAN + ISO-TP ile pratikte ≈ 40–60 KB/s, komut/yanıt için yeterli. Bağlantı kopması heartbeat (K9) ile yakalanır. |
 
 ## 7. Sıradaki adım
 
