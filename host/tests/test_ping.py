@@ -4,7 +4,7 @@ from io import StringIO
 import unittest
 from unittest.mock import patch
 
-from minihil.cli import DEFAULT_BAUDRATE, main
+from minihil.cli import DEFAULT_BAUDRATE, main, percentile
 from minihil.device import Device, DeviceError
 from minihil.protocol import DELIMITER, ERROR, MAX_ENCODED, PING, REQUEST, RESPONSE
 from minihil.protocol import FrameReceiver, Packet, cobs_decode, cobs_encode
@@ -19,9 +19,19 @@ class FakeSerial:
     def __init__(self, *replies: tuple[bytes, ...]) -> None:
         self._replies = iter(replies)
         self._incoming: deque[bytes] = deque()
-        self.timeout = 1.0
+        self._timeout = 1.0
+        self.timeout_changes = 0
         self.now = 0.0
         self.writes: list[bytes] = []
+
+    @property
+    def timeout(self) -> float:
+        return self._timeout
+
+    @timeout.setter
+    def timeout(self, value: float) -> None:
+        self._timeout = value
+        self.timeout_changes += 1
 
     @property
     def in_waiting(self) -> int:
@@ -35,7 +45,7 @@ class FakeSerial:
 
     def read(self, size: int) -> bytes:
         if not self._incoming:
-            self.now += self.timeout
+            self.now += self._timeout
             return b""
 
         chunk = self._incoming.popleft()
@@ -103,8 +113,10 @@ class DeviceTests(unittest.TestCase):
             self.assertEqual(Device(port).ping(b"hi"), b"hi")
 
         self.assertEqual(port.writes, [DELIMITER, PING_REQUEST] * 2)
-        self.assertAlmostEqual(port.now, 0.100)
-        self.assertEqual(port.timeout, 1.0)
+        self.assertGreaterEqual(port.now, 0.100)
+        self.assertLessEqual(port.now, 0.110)
+        # Set once when the device opens: each change reconfigures a Windows port (~18 ms on USB CDC).
+        self.assertEqual((port.timeout, port.timeout_changes), (0.010, 1))
 
     def test_times_out_after_three_retries_and_advances_sequence(self):
         next_reply = Packet(RESPONSE, PING, 2).encode_frame()
@@ -114,8 +126,10 @@ class DeviceTests(unittest.TestCase):
             with self.assertRaisesRegex(TimeoutError, "after 4 attempts"):
                 device.ping(b"hi")
             self.assertEqual(port.writes, [DELIMITER, PING_REQUEST] * 4)
-            self.assertAlmostEqual(port.now, 0.400)
-            self.assertEqual(port.timeout, 1.0)
+            # Each attempt waits the 100 ms response timeout, overshooting by at most one 10 ms read slice.
+            self.assertGreaterEqual(port.now, 0.400)
+            self.assertLessEqual(port.now, 0.440)
+            self.assertEqual(port.timeout_changes, 1)
             self.assertEqual(device.ping(), b"")
         self.assertEqual(port.writes[-1], Packet(REQUEST, PING, 2).encode_frame())
 
@@ -149,6 +163,52 @@ class CliTests(unittest.TestCase):
             open_serial.return_value.__enter__.return_value = port
             self.assertEqual(main(["ping", "COM7", "--baud", "115200"]), 0)
         self.assertEqual(open_serial.call_args.args, ("COM7", 115200))
+
+    def run_ping_count(self, port: FakeSerial, *args: str) -> tuple[int, str, str]:
+        output, errors = StringIO(), StringIO()
+        with patch("minihil.cli.serial.Serial") as open_serial, patch(
+            "minihil.device.monotonic", side_effect=lambda: port.now
+        ), redirect_stdout(output), redirect_stderr(errors):
+            open_serial.return_value.__enter__.return_value = port
+            status = main(["ping", "COM5", *args])
+        return status, output.getvalue(), errors.getvalue()
+
+    def test_ping_count_reports_statistics_with_changing_payloads(self):
+        payloads = [bytes([0, 1, 2]), bytes([1, 2, 3]), bytes([2, 3, 4])]
+        port = FakeSerial(*((Packet(RESPONSE, PING, seq, p).encode_frame(),) for seq, p in enumerate(payloads, 1)))
+
+        status, output, _ = self.run_ping_count(port, "--count", "3", "--size", "3")
+
+        self.assertEqual(status, 0)
+        self.assertEqual(port.writes[1:], [Packet(REQUEST, PING, seq, p).encode_frame()
+                                           for seq, p in enumerate(payloads, 1)])
+        self.assertIn("3 PING x 3 bytes: 3 OK, 0 failed, 0 retries", output)
+        self.assertRegex(output, r"latency ms: min [\d.]+  mean [\d.]+  p99 [\d.]+  max [\d.]+")
+
+    def test_ping_count_fails_on_retry_even_if_answered(self):
+        late = Packet(RESPONSE, PING, 1, b"\x00").encode_frame()
+        port = FakeSerial((), (late,))
+
+        status, output, _ = self.run_ping_count(port, "--count", "1", "--size", "1")
+
+        self.assertEqual(status, 1)
+        self.assertIn("1 OK, 0 failed, 1 retries", output)
+
+    def test_ping_count_continues_after_failed_request(self):
+        second = Packet(RESPONSE, PING, 2, b"\x01").encode_frame()
+        port = FakeSerial((), (), (), (), (second,))
+
+        status, output, errors = self.run_ping_count(port, "--count", "2", "--size", "1")
+
+        self.assertEqual(status, 1)
+        self.assertIn("2 PING x 1 bytes: 1 OK, 1 failed, 3 retries", output)
+        self.assertIn("PING 1: PING timed out after 4 attempts", errors)
+
+    def test_percentile_uses_nearest_rank(self):
+        values = [float(v) for v in range(1, 101)]
+        self.assertEqual(percentile(values, 0.99), 99.0)
+        self.assertEqual(percentile(values, 1.0), 100.0)
+        self.assertEqual(percentile([5.0], 0.99), 5.0)
 
     def test_serial_open_error_sets_nonzero_status(self):
         output = StringIO()

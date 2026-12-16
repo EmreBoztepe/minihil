@@ -1,8 +1,10 @@
 """Command-line access to miniHIL device diagnostics."""
 
 import argparse
+from math import ceil
+from statistics import fmean
 import sys
-from time import sleep
+from time import perf_counter, sleep
 
 import serial
 
@@ -33,9 +35,49 @@ def format_status(status: HeartbeatStatus) -> str:
     )
 
 
-def _ping(device: Device, args: argparse.Namespace) -> None:
-    reply = device.ping(b"hi")
-    print(f"PING OK ({len(reply)} bytes)")
+def percentile(sorted_values: list[float], fraction: float) -> float:
+    """Nearest-rank percentile of an ascending, non-empty list."""
+    return sorted_values[max(ceil(fraction * len(sorted_values)) - 1, 0)]
+
+
+def format_ping_stats(sent: int, size: int, latencies: list[float], failed: int, retries: int) -> str:
+    lines = [f"{sent} PING x {size} bytes: {len(latencies)} OK, {failed} failed, {retries} retries"]
+    if latencies:
+        ordered = sorted(latencies)
+        lines.append(
+            f"latency ms: min {ordered[0] * 1e3:.3f}  mean {fmean(ordered) * 1e3:.3f}"
+            f"  p99 {percentile(ordered, 0.99) * 1e3:.3f}  max {ordered[-1] * 1e3:.3f}"
+        )
+    return "\n".join(lines)
+
+
+def _ping(device: Device, args: argparse.Namespace) -> int:
+    if args.count is None:
+        reply = device.ping(b"hi")
+        print(f"PING OK ({len(reply)} bytes)")
+        return 0
+
+    latencies: list[float] = []
+    failed = 0
+    sent = 0
+    try:
+        while sent < args.count:
+            # A payload that changes with every request also catches a stale response.
+            payload = bytes((sent + i) & 0xFF for i in range(args.size))
+            sent += 1
+            start = perf_counter()
+            try:
+                device.ping(payload)
+            except (DeviceError, TimeoutError) as error:
+                failed += 1
+                print(f"PING {sent}: {error}", file=sys.stderr)
+                continue
+            latencies.append(perf_counter() - start)
+    except KeyboardInterrupt:
+        print("Interrupted.")
+    print(format_ping_stats(sent, args.size, latencies, failed, device.retries))
+    # A retry means a frame was lost even though the request finally succeeded.
+    return 0 if failed == 0 and device.retries == 0 else 1
 
 
 def _info(device: Device, args: argparse.Namespace) -> None:
@@ -68,7 +110,14 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="hilctl")
     commands = parser.add_subparsers(required=True)
-    commands.add_parser("ping", parents=[link], help="Verify the protocol link to a device").set_defaults(run=_ping)
+    ping = commands.add_parser(
+        "ping", parents=[link], help="Verify the protocol link to a device",
+        description="Send one PING, or with --count a series of PINGs and report losses and latency. "
+                    "Exits with status 1 if any request failed or needed a retry.")
+    ping.add_argument("--count", type=int, help="Send this many PINGs and print statistics")
+    ping.add_argument("--size", type=int, default=32, choices=range(256), metavar="0..255",
+                      help="Payload bytes per PING with --count (default 32)")
+    ping.set_defaults(run=_ping)
     commands.add_parser("info", parents=[link], help="Show board, firmware and protocol version").set_defaults(run=_info)
     beat = commands.add_parser(
         "heartbeat", parents=[link], help="Keep the device watchdog fed and print its status",
@@ -85,11 +134,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         with serial.Serial(args.port, args.baud, write_timeout=1.0) as port:
-            args.run(Device(port), args)
+            return args.run(Device(port), args) or 0
     except (DeviceError, OSError, ValueError) as error:
         print(f"hilctl: {error}", file=sys.stderr)
         return 1
-    return 0
 
 
 if __name__ == "__main__":
