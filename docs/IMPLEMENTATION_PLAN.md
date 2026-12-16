@@ -158,16 +158,17 @@ Amaç: Host ile firmware arasında güvenilir, sürümlü komut/yanıt kanalı.
 
 - [ ] [Protokol v1 taslağı](PROTOCOL.md): COBS + CRC-16/CCITT çerçeveleme, başlık (sürüm, paket türü, komut tipi, seq, uzunluk) ve hata kodları. Taslak 03.12.2026'da yazıldı, gözden geçirme bekliyor.
 - [x] Host bağlantısı soyutlaması (K11): `host_transport.h`, transport'tan bağımsız `host_link` (komut yönlendirme), UART transport'u (USART2 + DMA, kesmesiz) ve USB CDC adaptörü. Varsayılan build UART (16.12.2026)
-- [ ] Firmware: `cobs`, `crc16`, `frame`, `packet`, komut yönlendirmesi, `PING` ve `GET_INFO` (fw sürümü, board id, protokol sürümü, MCU UID, kanal tipleri; komut işleme `commands.c`'de, kart kimliği `device_info.h` ile boards katmanından, 16.12.2026) eklendi. `RESET_TO_SAFE` ve `HEARTBEAT` bekliyor.
-- [x] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme, protokol sürümü kontrolü), `hilctl ping` ve `hilctl info` (16.12.2026)
-- [ ] Heartbeat zaman aşımı → güvenli durum (K9)
+- [x] Firmware: `cobs`, `crc16`, `frame`, `packet`, komut yönlendirmesi, `PING`, `GET_INFO` (fw sürümü, board id, protokol sürümü, MCU UID, kanal tipleri; kart kimliği `device_info.h` ile boards katmanından), `RESET_TO_SAFE` ve `HEARTBEAT` (çalışma süresi, güvenli durum, doyumlu CRC/çerçeve hata sayaçları). Komut işleme `commands.c`'de (16.12.2026)
+- [x] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme, protokol sürümü kontrolü, `heartbeat()`, `reset_to_safe()`), `hilctl ping | info | heartbeat | safe` (16.12.2026). Arka planda heartbeat gönderen yardımcı, runner/GUI ile (M5/M6) eklenecek
+- [x] Güvenli durum ve heartbeat watchdog'u (K9): açılışta `POWER_ON`, zaman aşımında `HEARTBEAT_TIMEOUT`, `RESET_TO_SAFE` ile `HOST_REQUEST`, USB kopunca `LINK_DISCONNECT`. Turuncu LED güvenli durumu gösterir. M1'de çıkış kanalı olmadığı için yalnız durum tutulur; çıkışları pasife alma M2'de kanal yöneticisiyle bağlanır (16.12.2026)
 
 Kabul:
 - [x] [U] COBS/CRC için bilinen vektörler. Bozuk/eksik/aşırı uzun çerçeve sonrası resync (03.12.2026: `test_cobs`, `test_crc16`, `test_frame_packet`)
 - [x] [U] `PING` yanıtı bilinen vektörle eşleşir. 255 bayt payload, USB TX meşgul durumu, hatalı paket ve yeniden bağlanma `test_hil_usb_cdc` ile doğrulandı.
 - [x] [U] UART RX halka tamponu (`rx_ring`): kısmi okuma, sarmalama (wrap), DMA sayacı sınır durumu `test_rx_ring` ile. USB adaptöründe oturum değişimi ve hata bildirimi `test_hil_usb_cdc` ile (16.12.2026)
 - [x] [U] `GET_INFO` yanıt düzeni, istekte payload → `BAD_LEN`, `host_link` üzerinden uçtan uca çerçeve (`test_commands`, `test_hil_usb_cdc`). Host: PROTOCOL.md örnek dizileri, bozuk yanıt ve farklı protokol sürümü reddi (`test_get_info`) (16.12.2026)
-- [x] [B] `f407-debug`, `f407-release` (UART) ve `f407-usb-debug` uyarısız derlenir (16.12.2026: UART Debug Flash 8.1 KB / RAM 4.2 KB)
+- [x] [U] Watchdog: açılışta kapalı, yalnız HEARTBEAT besler, tam süre dolunca tetiklenir (ms sayacı başa dönerken de), `timeout_ms = 0` kapatır, sınırlar 100/10000 ms. `RESET_TO_SAFE` watchdog'a dokunmaz. Sayaçlar doyumlu. USB kopunca `LINK_DISCONNECT` (`test_commands`, `test_hil_usb_cdc`). Host: `test_heartbeat` (16.12.2026)
+- [x] [B] `f407-debug`, `f407-release` (UART) ve `f407-usb-debug` uyarısız derlenir (16.12.2026: UART Debug Flash 8.5 KB / RAM 4.2 KB)
 - [ ] [H] UART üzerinden `hilctl ping` PASS (3.3 V USB-UART çevirici, PA2/PA3, 921600 baud)
 - [ ] [H] 10.000 `PING`: kayıp 0, gecikme istatistiği (ortalama/p99) raporlanır
 - [ ] [H] Host süreci öldürülünce firmware heartbeat süresi içinde güvenli duruma geçer
@@ -287,6 +288,8 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 
 ## 7. Sıradaki adım
 
-Kart geldiğinde UART (PA2/PA3 + 3.3 V USB-UART çevirici) üzerinden M1 `PING` ve
-`hilctl info` donanım kabulü yapılacak. Kartsız sıradaki iş `HEARTBEAT` (watchdog → güvenli
-durum) ve `RESET_TO_SAFE`.
+M1'in kartsız yapılabilecek kodu tamam. Kart geldiğinde UART (PA2/PA3 + 3.3 V USB-UART
+çevirici) üzerinden M1 donanım kabulü yapılacak: `hilctl ping`, `hilctl info`, heartbeat
+zaman aşımı. Kartsız sıradaki işler: PROTOCOL.md v1'in gözden geçirilmesi, 10.000 `PING`
+kabulü için gecikme istatistiği veren araç (`hilctl ping --count`), ardından M2'nin kartsız
+kısımları (`hil_backend.h`, kanal yöneticisi ve mock backend testleri).

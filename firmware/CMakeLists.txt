@@ -119,7 +119,10 @@ add_executable(minihil
   $<TARGET_OBJECTS:startup>
   src/app/main.c
   src/app/commands.c
+  src/app/heartbeat.c
   src/app/host_link.c
+  src/app/link_stats.c
+  src/app/safe_state.c
   src/protocol/cobs.c
   src/protocol/crc16.c
   src/protocol/frame.c

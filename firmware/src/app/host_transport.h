@@ -14,8 +14,13 @@ void HostTransport_Init(void);
  * since the previous call. */
 bool HostTransport_Process(void);
 
-/* Identifies the current link session. It changes when the link is re-established
- * (USB reconnect); bytes and replies of an older session must be dropped. */
+/* Session value while the link is down (USB not configured). */
+#define HOST_TRANSPORT_NO_SESSION 0U
+
+/* Identifies the current link session. It becomes HOST_TRANSPORT_NO_SESSION when
+ * the link drops and takes a new value when it is re-established (USB
+ * reconnect); bytes and replies of an older session must be dropped. A
+ * transport without link state (UART) keeps one session forever. */
 uint32_t HostTransport_Session(void);
 
 /* Copies up to capacity received bytes. Returns 0 when nothing is pending or

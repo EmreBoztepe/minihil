@@ -9,6 +9,9 @@ add_executable(test_hil_usb_cdc
   test_hil_usb_cdc.c
   ${APP_DIR}/host_link.c
   ${APP_DIR}/commands.c
+  ${APP_DIR}/heartbeat.c
+  ${APP_DIR}/link_stats.c
+  ${APP_DIR}/safe_state.c
   ${PLATFORM_DIR}/host_usb.c
   ${PLATFORM_DIR}/hil_usb_cdc.c)
 target_include_directories(test_hil_usb_cdc PRIVATE
@@ -20,8 +23,13 @@ target_compile_options(test_hil_usb_cdc PRIVATE ${PROJECT_WARNINGS})
 target_compile_options(test_hil_usb_cdc PRIVATE -UNDEBUG)
 add_test(NAME hil_usb_cdc COMMAND test_hil_usb_cdc)
 
-# Command handlers (PING, GET_INFO) with a fake device identity.
-add_executable(test_commands test_commands.c ${APP_DIR}/commands.c)
+# Command handlers, heartbeat watchdog and safe state, with a fake clock and
+# device identity.
+add_executable(test_commands test_commands.c
+  ${APP_DIR}/commands.c
+  ${APP_DIR}/heartbeat.c
+  ${APP_DIR}/link_stats.c
+  ${APP_DIR}/safe_state.c)
 target_include_directories(test_commands PRIVATE "${APP_DIR}")
 target_compile_options(test_commands PRIVATE ${PROJECT_WARNINGS} -UNDEBUG)
 add_test(NAME commands COMMAND test_commands)

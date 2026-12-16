@@ -2,8 +2,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "clock.h"
 #include "crc16.h"
 #include "device_info.h"
+#include "heartbeat.h"
+#include "link_stats.h"
+#include "safe_state.h"
 #include "frame.h"
 #include "hil_usb_cdc.h"
 #include "hil_usb_cdc_port.h"
@@ -31,6 +35,11 @@ uint32_t __get_PRIMASK(void) { return s_irq_mask; }
 void __disable_irq(void) { s_irq_mask = 1U; }
 void __set_PRIMASK(uint32_t value) { s_irq_mask = value; }
 void UsbDevice_Init(void) {}
+
+uint32_t Clock_Millis(void)
+{
+  return 0x01020304U;
+}
 
 uint16_t DeviceInfo_BoardId(void)
 {
@@ -238,6 +247,52 @@ static void TestGetInfo(void)
   HilUsbCdc_OnTransmitComplete();
 }
 
+static void TestHeartbeatAndLinkLoss(void)
+{
+  /* HEARTBEAT request, seq = 0x0102, timeout_ms = 1000: the example frame in docs/PROTOCOL.md. */
+  static const uint8_t request[] = {0x0B, 0x01, 0x01, 0x04, 0x02, 0x01, 0x02, 0xE8, 0x03, 0x02, 0x3D, 0x00};
+  static const uint8_t garbage[] = {0x02, 0x01, 0x00, 0x05, 0x01, 0x00}; /* short packet, bad COBS */
+
+  Configure();
+  /* Configure() replaced the previous test's connection, which counts as a link
+   * loss. Let host_link see it, then start from a clean safe state. */
+  PollProtocol();
+  SafeState_Init();
+  Heartbeat_Init();
+  LinkStats_Init();
+  HilUsbCdc_OnReceive(garbage, sizeof(garbage));
+  PollProtocol();
+  PollProtocol();
+  assert(LinkStats_FrameErrors() == 2U);
+
+  HilUsbCdc_OnReceive(request, sizeof(request));
+  PollProtocol();
+  PollProtocol();
+  assert(Heartbeat_IsArmed());
+  const uint8_t status[PROTOCOL_HEARTBEAT_RESPONSE_SIZE] = {0x04, 0x03, 0x02, 0x01, PROTOCOL_SAFE_POWER_ON,
+                                                            0x00, 0x00, 0x02, 0x00};
+  const PacketHeader header = {PROTOCOL_VERSION, PROTOCOL_KIND_RESPONSE, PROTOCOL_MSG_HEARTBEAT, 0x0102U,
+                               PROTOCOL_HEARTBEAT_RESPONSE_SIZE};
+  uint8_t reply[FRAME_MAX_WIRE_SIZE];
+  size_t reply_length = 0U;
+  assert(Packet_EncodeFrame(&header, status, reply, sizeof(reply), &reply_length));
+  assert(s_last_tx_length == reply_length);
+  assert(memcmp(s_last_tx, reply, reply_length) == 0);
+  HilUsbCdc_OnTransmitComplete();
+
+  /* Unplugging USB makes the outputs safe at once and switches the watchdog off. */
+  HilUsbCdc_OnDeInit();
+  PollProtocol();
+  assert(SafeState_Get() == PROTOCOL_SAFE_LINK_DISCONNECT);
+  assert(!Heartbeat_IsArmed());
+
+  /* Connecting again is not a link loss. */
+  SafeState_Enter(PROTOCOL_SAFE_HOST_REQUEST);
+  HilUsbCdc_OnConfigured();
+  PollProtocol();
+  assert(SafeState_Get() == PROTOCOL_SAFE_HOST_REQUEST);
+}
+
 static void TestRejectedPackets(void)
 {
   static const struct
@@ -384,8 +439,9 @@ int main(void)
   TestMaxPingAndBackpressure();
   TestRejectedPackets();
   TestGetInfo();
+  TestHeartbeatAndLinkLoss();
   TestTransportSessionsAndFaults();
 
-  puts("PASS: USB transport and sessions, PING and GET_INFO framing and errors, reply backpressure, reconnect and IRQ restoration");
+  puts("PASS: USB transport and sessions, PING, GET_INFO and HEARTBEAT framing, link loss and errors, reply backpressure, reconnect and IRQ restoration");
   return 0;
 }

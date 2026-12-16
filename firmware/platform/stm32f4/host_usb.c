@@ -7,6 +7,12 @@
 
 static bool s_fault;
 
+/* No session while USB is not configured, so unplugging is seen at once. */
+static uint32_t CurrentSession(void)
+{
+  return HilUsbCdc_IsConfigured() ? HilUsbCdc_GetConfigurationId() : HOST_TRANSPORT_NO_SESSION;
+}
+
 void HostTransport_Init(void)
 {
   s_fault = false;
@@ -23,7 +29,7 @@ bool HostTransport_Process(void)
 
 uint32_t HostTransport_Session(void)
 {
-  return HilUsbCdc_GetConfigurationId();
+  return CurrentSession();
 }
 
 /* The session check and the transfer are atomic with respect to USB callbacks,
@@ -33,7 +39,7 @@ size_t HostTransport_Read(uint32_t session, uint8_t *data, size_t capacity)
   const uint32_t irq_state = __get_PRIMASK();
   __disable_irq();
   size_t length = 0U;
-  if (session == HilUsbCdc_GetConfigurationId())
+  if ((session != HOST_TRANSPORT_NO_SESSION) && (session == CurrentSession()))
   {
     length = HilUsbCdc_Read(data, (uint32_t)capacity);
   }
@@ -51,7 +57,7 @@ size_t HostTransport_Write(uint32_t session, const uint8_t *data, size_t length)
   const uint32_t irq_state = __get_PRIMASK();
   __disable_irq();
   HilUsbCdc_Status status = HIL_USB_CDC_NOT_READY;
-  if ((session == HilUsbCdc_GetConfigurationId()) && HilUsbCdc_CanWrite())
+  if ((session != HOST_TRANSPORT_NO_SESSION) && (session == CurrentSession()) && HilUsbCdc_CanWrite())
   {
     status = HilUsbCdc_Write(data, (uint32_t)length);
   }
