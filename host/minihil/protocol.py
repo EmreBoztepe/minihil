@@ -2,7 +2,7 @@
 
 from binascii import crc_hqx
 from dataclasses import dataclass
-from struct import Struct
+from struct import Struct, pack
 
 VERSION = 1
 REQUEST = 0x01
@@ -12,6 +12,13 @@ PING = 0x01
 GET_INFO = 0x02
 RESET_TO_SAFE = 0x03
 HEARTBEAT = 0x04
+CONFIG_BEGIN = 0x10
+CONFIG_CHANNEL = 0x11
+CONFIG_COMMIT = 0x12
+GET_CONFIG = 0x13
+SET = 0x14
+READ = 0x15
+ENABLE_OUTPUTS = 0x16
 
 # HEARTBEAT timeout_ms: 0 switches the watchdog off, otherwise this range.
 HEARTBEAT_MIN_TIMEOUT_MS = 100
@@ -29,7 +36,9 @@ ERROR_NAMES = {
     0x05: "INVALID_ARG",
     0x06: "BUSY",
     0x07: "INTERNAL",
+    0x08: "SAFE_STATE",
 }
+INVALID_ARG = 0x05
 
 # safe_state values, docs/PROTOCOL.md section 9.
 SAFE_STATE_NAMES = {
@@ -38,10 +47,38 @@ SAFE_STATE_NAMES = {
     0x02: "HEARTBEAT_TIMEOUT",
     0x03: "HOST_REQUEST",
     0x04: "LINK_DISCONNECT",
+    0x05: "CONFIGURED",
 }
 
 # board_id values, docs/PROTOCOL.md section 10.
 BOARD_NAMES = {0x0001: "stm32f407_disco"}
+
+# Channel model, docs/PROTOCOL.md section 8.5.
+GPIO_OUT = 0x01
+GPIO_IN = 0x02
+DAC_OUT = 0x03
+ADC_IN = 0x04
+CHANNEL_TYPE_NAMES = {GPIO_OUT: "gpio_out", GPIO_IN: "gpio_in", DAC_OUT: "dac_out", ADC_IN: "adc_in"}
+PULL_NAMES = ("none", "up", "down")
+ANALOG_MAX = 4095
+CHANNEL_ENTRY_SIZE = 12
+CHANNEL_PARAMS_SIZE = 8
+# Most channel entries in one CONFIG_CHANNEL request or GET_CONFIG response.
+CHANNEL_ENTRIES_MAX = 20
+
+# INVALID_ARG detail reasons of channel commands.
+CHANNEL_REASON_NAMES = {
+    0x01: "BAD_INDEX",
+    0x02: "BAD_TYPE",
+    0x03: "BAD_PIN",
+    0x04: "PIN_RESERVED",
+    0x05: "PIN_NOT_CAPABLE",
+    0x06: "PIN_IN_USE",
+    0x07: "BAD_PARAM",
+    0x08: "MISSING_CHANNEL",
+    0x09: "WRONG_TYPE",
+    0x0A: "BAD_VALUE",
+}
 
 _HEADER = Struct("<BBBHB")
 _CRC = Struct("<H")
@@ -125,6 +162,105 @@ _UID_SIZE = 12
 _INFO_SIZE = _INFO.size + _UID_SIZE + 1
 
 
+_PORTS = "ABCDEFGH"
+
+
+def parse_pin(name: str) -> int:
+    """Pin code of an MCU pin name such as "PA4": port * 16 + pin number."""
+    text = name.strip().upper()
+    if len(text) >= 3 and text[0] == "P" and text[1] in _PORTS and text[2:].isdigit():
+        number = int(text[2:])
+        if number < 16:
+            return _PORTS.index(text[1]) * 16 + number
+    raise ValueError(f"Invalid pin name {name!r}: expected P<port A-H><0-15>, for example PA4")
+
+
+def pin_name(code: int) -> str:
+    port, number = divmod(code, 16)
+    return f"P{_PORTS[port]}{number}" if port < len(_PORTS) else f"0x{code:02X}"
+
+
+@dataclass(frozen=True)
+class Channel:
+    """One channel entry, docs/PROTOCOL.md section 8.5. Values are raw counts."""
+
+    index: int
+    type: int
+    pin: int
+    params: bytes = bytes(CHANNEL_PARAMS_SIZE)
+
+    @classmethod
+    def gpio_out(cls, index: int, pin: int, initial: int = 0, open_drain: bool = False) -> "Channel":
+        return cls(index, GPIO_OUT, pin, bytes([int(open_drain), initial]).ljust(CHANNEL_PARAMS_SIZE, b"\0"))
+
+    @classmethod
+    def gpio_in(cls, index: int, pin: int, pull: int = 0) -> "Channel":
+        return cls(index, GPIO_IN, pin, bytes([pull]).ljust(CHANNEL_PARAMS_SIZE, b"\0"))
+
+    @classmethod
+    def dac_out(cls, index: int, pin: int, initial: int = 0) -> "Channel":
+        return cls(index, DAC_OUT, pin, pack("<H", initial).ljust(CHANNEL_PARAMS_SIZE, b"\0"))
+
+    @classmethod
+    def adc_in(cls, index: int, pin: int, samples: int = 16) -> "Channel":
+        return cls(index, ADC_IN, pin, bytes([samples]).ljust(CHANNEL_PARAMS_SIZE, b"\0"))
+
+    @property
+    def type_name(self) -> str:
+        return CHANNEL_TYPE_NAMES.get(self.type, f"0x{self.type:02X}")
+
+    @property
+    def is_output(self) -> bool:
+        return self.type in (GPIO_OUT, DAC_OUT)
+
+    def describe(self) -> str:
+        p = self.params
+        if self.type == GPIO_OUT:
+            detail = f"{'open-drain' if p[0] else 'push-pull'}, initial {p[1]}"
+        elif self.type == GPIO_IN:
+            detail = f"pull {PULL_NAMES[p[0]] if p[0] < len(PULL_NAMES) else p[0]}"
+        elif self.type == DAC_OUT:
+            detail = f"initial {p[0] | p[1] << 8}"
+        elif self.type == ADC_IN:
+            detail = f"{p[0]} samples"
+        else:
+            detail = f"params {p.hex()}"
+        return f"{self.index:3}  {self.type_name:<9} {pin_name(self.pin):<5} {detail}"
+
+    def encode(self) -> bytes:
+        if len(self.params) != CHANNEL_PARAMS_SIZE:
+            raise ValueError(f"Channel params must be {CHANNEL_PARAMS_SIZE} bytes")
+        return bytes([self.index, self.type, self.pin, 0]) + self.params
+
+    @classmethod
+    def decode(cls, entry: bytes) -> "Channel":
+        if len(entry) != CHANNEL_ENTRY_SIZE:
+            raise ValueError(f"Channel entry has {len(entry)} bytes, expected {CHANNEL_ENTRY_SIZE}")
+        return cls(entry[0], entry[1], entry[2], bytes(entry[4:]))
+
+
+_ADC = Struct("<HHH")
+
+
+@dataclass(frozen=True)
+class AdcReading:
+    """READ response of an adc_in channel: mean in 1/16 LSB, extremes in counts."""
+
+    mean_x16: int
+    min: int
+    max: int
+
+    @property
+    def mean(self) -> float:
+        return self.mean_x16 / 16
+
+    @classmethod
+    def parse(cls, payload: bytes) -> "AdcReading":
+        if len(payload) < _ADC.size:
+            raise ValueError(f"ADC READ response has {len(payload)} bytes, expected at least {_ADC.size}")
+        return cls(*_ADC.unpack_from(payload))
+
+
 @dataclass(frozen=True)
 class DeviceInfo:
     """GET_INFO response, docs/PROTOCOL.md section 8.2."""
@@ -135,6 +271,8 @@ class DeviceInfo:
     max_payload: int
     uid: bytes
     channel_types: tuple[int, ...]
+    # Added in M2: None from M1 firmware.
+    max_channels: int | None = None
 
     @property
     def board_name(self) -> str | None:
@@ -149,9 +287,11 @@ class DeviceInfo:
         count = payload[_INFO_SIZE - 1]
         if len(payload) < _INFO_SIZE + count:
             raise ValueError(f"GET_INFO lists {count} channel types but carries {len(payload) - _INFO_SIZE}")
-        # Fields a newer firmware appends after the list are ignored (PROTOCOL.md section 11).
         channel_types = tuple(payload[_INFO_SIZE : _INFO_SIZE + count])
-        return cls(protocol, (major, minor, patch), board_id, max_payload, bytes(uid), channel_types)
+        rest = payload[_INFO_SIZE + count :]
+        max_channels = rest[0] if rest else None
+        # Fields a newer firmware appends after these are ignored (PROTOCOL.md section 11).
+        return cls(protocol, (major, minor, patch), board_id, max_payload, bytes(uid), channel_types, max_channels)
 
 
 _HEARTBEAT = Struct("<IBHH")

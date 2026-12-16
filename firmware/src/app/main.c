@@ -1,5 +1,7 @@
 #include "board.h"
+#include "channels.h"
 #include "heartbeat.h"
+#include "hil_backend.h"
 #include "host_link.h"
 #include "host_transport.h"
 #include "link_stats.h"
@@ -14,6 +16,8 @@ int main(void)
   uint32_t last_request_count = 0U;
 
   Board_Init();
+  HilBackend_Init();
+  Channels_Init();
   SafeState_Init(); /* Outputs start passive (K9). */
   Heartbeat_Init();
   LinkStats_Init();

@@ -48,6 +48,7 @@ target_compile_definitions(fw_common INTERFACE
   MINIHIL_FW_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
   MINIHIL_FW_VERSION_MINOR=${PROJECT_VERSION_MINOR}
   MINIHIL_FW_VERSION_PATCH=${PROJECT_VERSION_PATCH}
+  MINIHIL_HOST_LINK_USB=$<STREQUAL:${MINIHIL_HOST_LINK},usb>
   $<$<CONFIG:Debug>:DEBUG>)
 target_compile_options(fw_common INTERFACE
   ${MCU_FLAGS} -ffunction-sections -fdata-sections -fno-common
@@ -55,6 +56,7 @@ target_compile_options(fw_common INTERFACE
   $<$<CONFIG:Release>:-O2 -g>)
 target_include_directories(fw_common INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/src/app"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/channels"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/protocol"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/util"
   "${BOARD_DIR}"
@@ -123,11 +125,13 @@ add_executable(minihil
   src/app/host_link.c
   src/app/link_stats.c
   src/app/safe_state.c
+  src/channels/channels.c
   src/protocol/cobs.c
   src/protocol/crc16.c
   src/protocol/frame.c
   src/protocol/packet.c
-  ${BOARD_DIR}/board.c)
+  ${BOARD_DIR}/board.c
+  backend/stm32f4/hil_backend.c)
 if(MINIHIL_HOST_LINK STREQUAL "uart")
   target_sources(minihil PRIVATE
     src/util/rx_ring.c

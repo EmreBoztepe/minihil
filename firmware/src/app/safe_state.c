@@ -1,5 +1,6 @@
 #include "safe_state.h"
 
+#include "channels.h"
 #include "protocol.h"
 
 static uint8_t s_reason;
@@ -11,9 +12,18 @@ void SafeState_Init(void)
 
 void SafeState_Enter(uint8_t reason)
 {
-  /* M1 has no output channels yet. From M2 on, the channel manager drives
-   * every output passive here: DAC 0 V, PWM stopped, GPIO high-Z. */
+  Channels_Passivate();
   s_reason = reason;
+}
+
+void SafeState_Leave(void)
+{
+  if (s_reason == PROTOCOL_SAFE_NONE)
+  {
+    return;
+  }
+  Channels_Activate();
+  s_reason = PROTOCOL_SAFE_NONE;
 }
 
 uint8_t SafeState_Get(void)

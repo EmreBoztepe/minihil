@@ -3,7 +3,9 @@
 #define BOARD_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
+#include "hil_backend.h"
 #include "stm32f4xx_hal.h"
 
 #define BOARD_NAME "stm32f407_disco"
@@ -47,6 +49,11 @@ typedef enum
 void Board_Init(void);
 void Board_LedSet(Board_Led led, bool on);
 void Board_LedToggle(Board_Led led);
+
+/* Which pins exist on the board and which it keeps for itself: host link,
+ * SWD, crystal, LEDs and control pins of on-board chips (PROTOCOL.md 10).
+ * pin is a protocol pin code. */
+HilPinState Board_HilPinState(uint8_t pin);
 
 /* Fatal error: interrupts off, red LED on, halt. Used by the ST USB glue too. */
 void Error_Handler(void);

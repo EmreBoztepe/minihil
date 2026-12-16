@@ -228,11 +228,11 @@ static void TestGetInfo(void)
 {
   /* GET_INFO request, seq = 3: the example frame in docs/PROTOCOL.md. */
   static const uint8_t request[] = {0x05, 0x01, 0x01, 0x02, 0x03, 0x01, 0x03, 0xD9, 0x55, 0x00};
-  static const uint8_t info[PROTOCOL_GET_INFO_SIZE] = {
-    0x01, 0x03, 0x04, 0x05, 0x01, 0x00, 0xFF, 0x10, 0x11, 0x12,
-    0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x00};
+  static const uint8_t info[] = {
+    0x01, 0x03, 0x04, 0x05, 0x01, 0x00, 0xFF, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15,
+    0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x04, 0x01, 0x02, 0x03, 0x04, 0x20};
   const PacketHeader header = {PROTOCOL_VERSION, PROTOCOL_KIND_RESPONSE, PROTOCOL_MSG_GET_INFO, 3U,
-                               PROTOCOL_GET_INFO_SIZE};
+                               sizeof(info)};
   uint8_t reply[FRAME_MAX_WIRE_SIZE];
   size_t reply_length = 0U;
   assert(Packet_EncodeFrame(&header, info, reply, sizeof(reply), &reply_length));
@@ -341,6 +341,27 @@ static void TestRejectedPackets(void)
     assert(memcmp(s_last_tx, reply, reply_length) == 0);
     HilUsbCdc_OnTransmitComplete();
   }
+
+  /* A channel error carries [index, reason] after the code: SET on channel 5,
+   * none configured. */
+  const uint8_t set[] = {5U, 0x01U, 0x00U};
+  const PacketHeader request_header = {PROTOCOL_VERSION, PROTOCOL_KIND_REQUEST, PROTOCOL_MSG_SET, 0x0007U,
+                                       sizeof(set)};
+  uint8_t request[FRAME_MAX_WIRE_SIZE];
+  size_t request_length = 0U;
+  assert(Packet_EncodeFrame(&request_header, set, request, sizeof(request), &request_length));
+  HilUsbCdc_OnReceive(request, (uint32_t)request_length);
+  PollProtocol();
+  PollProtocol();
+  const uint8_t detail[] = {PROTOCOL_ERR_INVALID_ARG, 5U, PROTOCOL_CH_BAD_INDEX};
+  const PacketHeader response = {PROTOCOL_VERSION, PROTOCOL_KIND_ERROR, PROTOCOL_MSG_SET, 0x0007U,
+                                 sizeof(detail)};
+  uint8_t reply[FRAME_MAX_WIRE_SIZE];
+  size_t reply_length = 0U;
+  assert(Packet_EncodeFrame(&response, detail, reply, sizeof(reply), &reply_length));
+  assert(s_last_tx_length == reply_length);
+  assert(memcmp(s_last_tx, reply, reply_length) == 0);
+  HilUsbCdc_OnTransmitComplete();
 }
 
 int main(void)
