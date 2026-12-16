@@ -107,6 +107,12 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(Device(port).ping(b"hi"), b"hi")
         self.assertEqual(port.writes, [DELIMITER, PING_REQUEST])
 
+    def test_ignores_unknown_kind_with_matching_sequence(self):
+        # A kind this host does not know (e.g. EVENT from a newer firmware) is skipped (PROTOCOL.md section 11).
+        unknown = Packet(0x04, PING, 1, b"hi").encode_frame() + Packet(0x7E, PING, 1).encode_frame()
+        port = FakeSerial((unknown + PING_REPLY,))
+        self.assertEqual(Device(port).ping(b"hi"), b"hi")
+
     def test_retry_reuses_sequence_and_accepts_late_response(self):
         port = FakeSerial((PING_REPLY[:5],), (PING_REPLY[5:],))
         with patch("minihil.device.monotonic", side_effect=lambda: port.now):

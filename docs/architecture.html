@@ -109,7 +109,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 <header class="band">
  <div class="wrap">
   <h1>miniHIL mimari durumu</h1>
-  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. M1'de UART transport'unun donanım doğrulaması ve PROTOCOL.md gözden geçirmesi kaldı, sonra M2'nin kanal modeli.</p>
+  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. Protokol v1 gözden geçirildi ve kesinleşti. M1'de yalnız UART transport'unun donanım doğrulaması kaldı, sırada M2'nin kanal modeli.</p>
   <div class="figs" id="figs"></div>
   <nav class="scroll"><a href="#mimari">Mimari</a><a href="#milestone">Milestone'lar</a><a href="#sozlesme">Sözleşmeler</a><a href="#katman">Yapılandırma</a><a href="#karar">Kararlar</a></nav>
  </div>
@@ -173,7 +173,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 </section>
 
 <footer class="band">
- <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.2 ve kod, son güncelleme: M1 donanım kabulü USB CDC üzerinden, 16 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
+ <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.2 ve kod, son güncelleme: protokol v1 kesinleşti, 16 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
 </footer>
 
 <script>
@@ -333,7 +333,7 @@ const MS=[
   ['drop','[H] USB echo testi: K11 ile düştü, yerini M1\'deki UART PING aldı'],
   ['ok','[H] VS Code ST-LINK debug main\'de durur']]},
  {id:'M1',t:'Protokol v1',m:['hostlink','fproto','transport','hproto','device','cli','core','hlink'],items:[
-  ['plan','PROTOCOL.md taslağı: gözden geçirme bekliyor'],
+  ['ok','PROTOCOL.md v1 kesinleşti: yanıtlar sondan büyür, komutlar idempotent (op_id), payload ≤ 255'],
   ['ok','Host bağlantısı soyutlaması (K11): host_transport.h, host_link, UART (DMA), USB adaptörü'],
   ['ok','Firmware: cobs, crc16, frame, packet, komut yönlendirme, PING, GET_INFO'],
   ['ok','Firmware: RESET_TO_SAFE, HEARTBEAT, hata sayaçları'],
@@ -393,7 +393,7 @@ const CT=[
  ['GUI ↔ minihil','Python API çağrıları (aynı süreç)','plan','M6'],
  ['runner ↔ device','ECU sinyali çözülmüş, fiziksel değerli komutlar (V, Hz)','plan','M5'],
  ['device ↔ link','Packet nesneleri','chg','K12'],
- ['Host ↔ firmware','Protokol v1: COBS + CRC-16 paketleri, UART 921600','ok','PING'],
+ ['Host ↔ firmware','Protokol v1 (kesinleşti): COBS + CRC-16 paketleri, UART 921600','ok','PING'],
  ['host_link ↔ packet_link','Tam paketler (başlık + payload + CRC)','chg','K12'],
  ['StreamLink ↔ host_transport','Beklemesiz bayt akışı, oturum kimliği','ok',''],
  ['host_link ↔ channels','configure / set / read / güvenli durum','plan','M2'],

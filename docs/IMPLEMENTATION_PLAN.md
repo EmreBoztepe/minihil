@@ -156,7 +156,7 @@ Kabul:
 #### M1 — Protokol v1
 Amaç: Host ile firmware arasında güvenilir, sürümlü komut/yanıt kanalı.
 
-- [ ] [Protokol v1 taslağı](PROTOCOL.md): COBS + CRC-16/CCITT çerçeveleme, başlık (sürüm, paket türü, komut tipi, seq, uzunluk) ve hata kodları. Taslak 03.12.2026'da yazıldı, gözden geçirme bekliyor.
+- [x] [Protokol v1](PROTOCOL.md): COBS + CRC-16/CCITT çerçeveleme, başlık (sürüm, paket türü, komut tipi, seq, uzunluk) ve hata kodları. Gözden geçirildi ve kesinleşti (16.12.2026). Eklenen kurallar: yanıtlar yalnız sondan büyür (host fazlasını yok sayar), host bilinmeyen `kind`'ı yok sayar, istekler katıdır. Yeniden denemede komut ikinci kez çalışır: komutlar idempotent tasarlanır, olay tetikleyenler `op_id` taşır. Payload 255 baytta kalır, büyük veri komut seviyesinde parçalanır
 - [x] Host bağlantısı soyutlaması (K11): `host_transport.h`, transport'tan bağımsız `host_link` (komut yönlendirme), UART transport'u (USART2 + DMA, kesmesiz) ve USB CDC adaptörü. Varsayılan build UART (16.12.2026)
 - [x] Firmware: `cobs`, `crc16`, `frame`, `packet`, komut yönlendirmesi, `PING`, `GET_INFO` (fw sürümü, board id, protokol sürümü, MCU UID, kanal tipleri; kart kimliği `device_info.h` ile boards katmanından), `RESET_TO_SAFE` ve `HEARTBEAT` (çalışma süresi, güvenli durum, doyumlu CRC/çerçeve hata sayaçları). Komut işleme `commands.c`'de (16.12.2026)
 - [x] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme, protokol sürümü kontrolü, `heartbeat()`, `reset_to_safe()`), `hilctl ping | info | heartbeat | safe` (16.12.2026). Arka planda heartbeat gönderen yardımcı, runner/GUI ile (M5/M6) eklenecek
@@ -180,7 +180,7 @@ Not: İlk 10.000 PING denemesinde gecikme ~36 ms çıktı. Sebep host tarafıyd�
 Amaç: Çalışma anında kanal yapılandırma ve ilk loopback ölçümü.
 
 - [ ] `hil_backend.h` arayüzü (pin, gpio, adc, dac)
-- [ ] Kanal yöneticisi: `CONFIGURE` (kanal listesi, atomik uygula veya reddet), `SET`, `READ`, `GET_CONFIG`
+- [ ] Kanal yöneticisi: `CONFIGURE` (kanal listesi, atomik uygula veya reddet; 255 baytı aşan liste parça parça yüklenip `COMMIT` ile uygulanır, PROTOCOL.md bölüm 5), `SET`, `READ`, `GET_CONFIG`
 - [ ] Kanal tipleri: `gpio_out`, `gpio_in`, `dac_out`, `adc_in` (çoklu örnek + ortalama)
 - [ ] `hardware/stm32f407_disco.yaml` v0: kullanılabilir pinler, yetenekler, Discovery üzerindeki rezerve/çakışan pinler (UM1472 şemasına göre doğrulanmış)
 - [ ] `hilctl configure|set|read` (ham kanal düzeyi)
@@ -238,7 +238,7 @@ Kabul:
 ### Faz 2 — ECU'ya hazırlık
 
 #### M7 — Haberleşme kanalları (UART, CAN)
-- [ ] `uart` kanalı: zaman damgalı TX/RX tamponları, firmware tarafında istek-yanıt süresi ölçümü
+- [ ] `uart` kanalı: zaman damgalı TX/RX tamponları, firmware tarafında istek-yanıt süresi ölçümü. TX komutu `op_id` taşır, yeniden denemede ECU'ya ikinci kez gönderilmez (PROTOCOL.md bölüm 5)
 - [ ] ECU ile UART istek-yanıt (handshake) testi: timeout, bozuk/eşleşmeyen yanıt ayrımı, yanıt süresi istatistiği
 - [ ] `can` kanalı (bxCAN + transceiver, ör. SN65HVD230): gönder, filtreli al, zaman damgası. ECU'ya giden bu kanal, CAN host bağlantısıyla (K12) aynı çevre birimini ve bus'ı paylaşmaz
 - [ ] Host: `python-can` uyumlu arayüz değerlendirmesi
@@ -291,7 +291,7 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 
 ## 7. Sıradaki adım
 
-M1 donanım kabulü USB CDC üzerinden yapıldı (16.12.2026): 10.000 `PING` ve heartbeat zaman
-aşımı kartta PASS. M1'de kalanlar: UART transport'unun donanım doğrulaması (3.3 V USB-UART
-çevirici, PA2/PA3; 10.000 `PING` UART ile tekrarlanır) ve PROTOCOL.md v1'in gözden geçirilmesi.
-Ardından M2'nin kartsız kısımları: `hil_backend.h`, kanal yöneticisi ve mock backend testleri.
+M1 donanım kabulü USB CDC üzerinden yapıldı ve protokol v1 kesinleşti (16.12.2026). M1'de
+kalan tek madde UART transport'unun donanım doğrulaması (3.3 V USB-UART çevirici, PA2/PA3;
+10.000 `PING` UART ile tekrarlanır). Sırada M2: `hil_backend.h`, kanal yöneticisi ve mock
+backend testleri, ardından kartta GPIO/DAC/ADC kanalları.

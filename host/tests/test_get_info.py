@@ -43,11 +43,15 @@ class DeviceInfoTests(unittest.TestCase):
         self.assertEqual(info.board_id, 0x1234)
         self.assertIsNone(info.board_name)
 
+    def test_ignores_fields_appended_by_newer_firmware(self):
+        info = DeviceInfo.parse(info_payload(channel_types=b"\x01\x02") + b"\xAA\xBB")
+        self.assertEqual(info.channel_types, (1, 2))
+        self.assertEqual(DeviceInfo.parse(INFO_PAYLOAD + b"\x01").channel_types, ())
+
     def test_rejects_malformed_payloads(self):
         for payload, message in (
             (INFO_PAYLOAD[:-1], "expected at least 20"),
             (info_payload(channel_types=b"\x01")[:-1], "lists 1 channel types but carries 0"),
-            (INFO_PAYLOAD + b"\x01", "lists 0 channel types but carries 1"),
         ):
             with self.subTest(message=message):
                 with self.assertRaisesRegex(ValueError, message):

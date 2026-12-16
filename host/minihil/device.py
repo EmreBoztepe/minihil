@@ -71,8 +71,8 @@ class Device:
 
     def reset_to_safe(self) -> None:
         """Make every device output passive now. The watchdog keeps its state."""
-        if self._request(RESET_TO_SAFE):
-            raise DeviceError("RESET_TO_SAFE response must be empty")
+        # The v1 response is empty. Fields a newer firmware appends are ignored.
+        self._request(RESET_TO_SAFE)
 
     def _request(self, msg_type: int, payload: bytes = b"") -> bytes:
         """Send one request with retries and return the response payload."""
