@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>miniHIL mimari durumu</title>
+<meta name="claude:search" content="Interactive architecture map of the miniHIL hardware-in-the-loop platform: host (Python) and STM32 firmware modules, the links between them and the status of each part. Click a module for its contents, step through how one test command travels from the runner to the ECU, and follow milestone progress M0 to M10. Looks like a survey map with a magenta route over a layered block diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fbfbf2,#0d1c24);--sea:light-dark(#bfe3ee,#12303c);--paper:light-dark(#ffffff,#132a34);
+--ink:light-dark(#13242e,#e4eef1);--soft:light-dark(#4b5d66,#9fb6bf);--line:light-dark(#a8551b,#d38a52);
+--mag:light-dark(#d6127e,#ff5cad);--ext:light-dark(#a8551b,#b8682e);--bar:light-dark(#7cc3d8,#2f7f97)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{background:var(--sea);padding-bottom:24px}
+h1{font-weight:800;font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 12px}
+h2{font-weight:800;font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0 0 8px}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:18px}
+.figs{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:18px}
+.fig b{display:block;font-size:30px;font-weight:800;line-height:1.1}
+.fig span{font-size:14px;color:var(--soft)}
+nav.scroll{display:flex;gap:20px;margin-top:20px;font-weight:600}
+nav a{color:var(--ink);text-decoration-color:var(--line);text-underline-offset:4px}
+.map{background:var(--sea);padding-top:0}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+@media(max-width:980px){.grid{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0;background:var(--paper);border-radius:10px;padding:12px 12px 4px}
+figcaption{font-size:14px;color:var(--soft);padding:6px 4px 8px}
+svg{display:block;width:100%;height:auto;font-family:Overpass,system-ui,sans-serif}
+.bx{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+.bx.plan{stroke-dasharray:5 4}.bx.chg{stroke-dasharray:12 3 2 3}
+.bx.ext{fill:var(--ext);stroke:none}
+g.m{cursor:pointer}g.m:focus{outline:none}g.m:focus-visible .bx,g.m.sel .bx{stroke:var(--ink);stroke-width:2.6;stroke-dasharray:none}
+g.m.hl .bx{stroke:var(--mag);stroke-width:3.2;stroke-dasharray:none}
+.nm{font-size:13px;font-weight:800;fill:var(--ink)}.sb{font-size:11px;fill:var(--soft)}
+.ms{font-size:11px;font-weight:600;fill:var(--soft)}.sy{font-size:13px}
+.ext~.nm,.ext~.sb,.ext~.ms{fill:#fff}
+.pg{fill:var(--bar)}.pt{fill:light-dark(#e3f1f5,#1b3a46)}
+.ed{stroke:var(--ink);stroke-width:1.2;fill:none;opacity:.7}
+.el{font-size:11px;fill:var(--soft)}
+.col{font-size:14px;font-weight:800;fill:var(--ink)}
+.wire{stroke:var(--line);stroke-width:3}
+.route{fill:none;stroke:var(--mag);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;opacity:.8}
+.route.back{stroke-dasharray:2 9;opacity:.95}.route.faded{opacity:.25}
+.dot{fill:var(--mag)}
+aside{background:var(--paper);border-radius:10px;padding:16px}
+.legend{display:grid;gap:6px;font-size:15px;margin:0 0 14px;padding:0 0 14px;border-bottom:1px solid var(--sea)}
+.legend i{font-style:normal;display:inline-block;width:1.6em}
+.swatch{display:inline-block;width:1.2em;height:4px;background:var(--mag);vertical-align:middle;margin-right:.4em;border-radius:2px}
+ul.items{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
+ul.items li{display:grid;grid-template-columns:1.6em minmax(0,1fr) auto;gap:4px;font-size:15px;line-height:1.4}
+ul.items small{color:var(--soft);font-size:13px;white-space:nowrap}
+.files{font-size:13px;color:var(--soft);margin-top:10px}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;overflow-wrap:anywhere}
+.stepper{margin-top:14px;background:var(--paper);border-radius:10px;padding:14px 16px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center}
+button{font:600 15px Overpass,system-ui,sans-serif;min-height:44px;min-width:44px;padding:0 14px;border-radius:8px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{background:var(--sea)}button:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+.st b{display:block;font-size:14px;color:var(--soft);font-weight:600}
+.st div{font-size:16px}
+.ms-list{display:grid;gap:8px;margin-top:16px}
+details{background:var(--paper);border:1px solid var(--sea);border-radius:10px}
+summary{list-style:none;cursor:pointer;padding:12px 16px;display:grid;grid-template-columns:3.2em minmax(0,1fr) minmax(80px,220px) 4.2em;gap:12px;align-items:center}
+summary::-webkit-details-marker{display:none}
+summary:focus-visible{outline:3px solid var(--mag);outline-offset:-3px;border-radius:10px}
+summary .id{font-weight:800;font-size:18px}
+summary .tt{font-weight:600}
+summary .tt small{display:block;font-weight:400;color:var(--soft);font-size:13px}
+.track{height:10px;border-radius:5px;background:var(--sea);overflow:hidden}
+.track span{display:block;height:100%;background:var(--line)}
+summary .n{text-align:right;font-variant-numeric:tabular-nums;font-size:14px;color:var(--soft)}
+details[open]{border-color:var(--line)}
+details .body{padding:0 16px 14px 16px}
+details .body ul.items li{font-size:15px}
+.drop{color:var(--soft);text-decoration:line-through}
+@media(max-width:600px){summary{grid-template-columns:2.6em minmax(0,1fr) 3.6em}summary .track{grid-column:2/4}}
+.two{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:32px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--soft);font-weight:600;padding:6px 8px;border-bottom:2px solid var(--line)}
+td{padding:8px;border-bottom:1px solid var(--sea);vertical-align:top}
+td:last-child{white-space:nowrap}
+.layers{display:grid;gap:0}
+.layer{background:var(--paper);border-left:4px solid var(--line);padding:10px 14px;border-radius:0 8px 8px 0}
+.layer b{display:block}.layer span{font-size:14px;color:var(--soft)}
+.layer .who{float:right;font-size:13px;color:var(--ink);margin-left:8px}
+.down{padding:2px 0 2px 22px;color:var(--line);font-size:18px;line-height:1}
+.note{font-size:13px;color:var(--soft);margin-top:8px}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px 28px;margin-top:14px}
+.k div{padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+.k b{margin-right:6px}
+footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
+@media(prefers-reduced-motion:no-preference){.route{transition:opacity .2s}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <h1>miniHIL mimari durumu</h1>
+  <p class="lead">Protokol v1'in ilk dilimi kodda hazır: <code>PING</code>, UART (DMA) sürücüsüyle birlikte derleniyor ve protokol yolu unit testlerden geçiyor, ama donanımda henüz denenmedi. Sırada M1'in kalanı var: <code>GET_INFO</code>, <code>HEARTBEAT</code> ve güvenli durum; kart gelince de UART üzerinden <code>PING</code> kabulü.</p>
+  <div class="figs" id="figs"></div>
+  <nav class="scroll"><a href="#mimari">Mimari</a><a href="#milestone">Milestone'lar</a><a href="#sozlesme">Sözleşmeler</a><a href="#katman">Yapılandırma</a><a href="#karar">Kararlar</a></nav>
+ </div>
+</header>
+
+<section class="band map" id="mimari">
+ <div class="wrap grid">
+  <div>
+   <figure>
+    <svg id="dia" viewBox="0 0 860 596" role="img" aria-label="Host ve firmware modülleri katmanlar halinde; host link ile firmware host_transport arasında UART bağlantısı, firmware'de host_link'ten kanallara ve donanıma, oradan ECU'ya giden yol. Her modülde durum işareti var."></svg>
+    <figcaption>Host solda, firmware sağda. Kesikli çerçeve henüz yazılmamış, çizgi-nokta çerçeve K12 ile şekil değiştirecek modül. Bir modüle tıkla.</figcaption>
+   </figure>
+   <div class="stepper" aria-live="polite">
+    <button id="prev" aria-label="Önceki adım">◀</button>
+    <div class="st"><b id="stepn"></b><div id="stept"></div></div>
+    <button id="next" aria-label="Sonraki adım">▶</button>
+   </div>
+  </div>
+  <aside>
+   <div class="legend">
+    <div><i>✅</i>Kodda var</div>
+    <div><i>⏳</i>Planlı (yanında milestone)</div>
+    <div><i>🔁</i>Var, K12 ile şekil değiştirecek</div>
+    <div><span class="swatch"></span>Seçili yol veya milestone</div>
+   </div>
+   <div id="detail"></div>
+  </aside>
+ </div>
+</section>
+
+<section class="band" id="milestone">
+ <div class="wrap">
+  <h2>Adım adım: milestone'lar</h2>
+  <p>Her satır plandaki maddeleri ve kabul kriterlerini sayar. Bir milestone'u açınca dokunduğu modüller diyagramda işaretlenir.</p>
+  <div class="ms-list" id="mslist"></div>
+ </div>
+</section>
+
+<section class="band" id="sozlesme" style="background:var(--paper)">
+ <div class="wrap two">
+  <div>
+   <h2>Modüller arası sözleşmeler</h2>
+   <p>Sınırlardan ne geçtiği belli olduğu sürece iki taraf birbirinden habersiz değişebilir.</p>
+   <div class="scroll"><table class="stack"><thead><tr><th>Sınır</th><th>Ne geçer</th><th>Durum</th></tr></thead><tbody id="contracts"></tbody></table></div>
+  </div>
+  <div id="katman">
+   <h2>Yapılandırma katmanları</h2>
+   <p>Testler yalnız ECU sinyal isimlerini bilir. MCU pini yalnız en altta kullanılır (K7).</p>
+   <div class="layers" id="layers"></div>
+   <div class="note">ECU_X ve sinyal adları örnektir.</div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="karar">
+ <div class="wrap">
+  <h2>Kararlar</h2>
+  <p>Ayrıntılar ve gerekçeler <code>docs/IMPLEMENTATION_PLAN.md</code> içinde.</p>
+  <div class="k" id="kararlar"></div>
+ </div>
+</section>
+
+<footer class="band">
+ <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.2 ve kod, commit <code>f8782bc</code>, 16 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
+</footer>
+
+<script>
+{
+const SY={ok:'✅',plan:'⏳',chg:'🔁'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+
+/* Modules: position in the diagram, contents and status of each item. */
+const M=[
+ {id:'gui',x:16,y:56,w:112,h:54,n:'GUI',s:'PySide6',side:'Host',items:[
+  ['plan','Bağlantı paneli: port, cihaz bilgisi, heartbeat','M6'],
+  ['plan','Profil editörü: pin tablosu, canlı validator uyarıları','M6'],
+  ['plan','Canlı kanal paneli: set/read, pyqtgraph grafik','M6'],
+  ['plan','Test editörü ve runner ekranı, rapor görüntüleme','M6']],f:'host/minihil_gui/'},
+ {id:'cli',x:140,y:56,w:112,h:54,n:'CLI',s:'hilctl',side:'Host',items:[
+  ['ok','hilctl ping (--baud, varsayılan 921600)'],
+  ['plan','hilctl info','M1'],
+  ['plan','hilctl configure | set | read','M2'],
+  ['plan','minihil apply <profil>','M4'],
+  ['plan','minihil run <test klasörü>','M5'],
+  ['plan','hilctl --link serial | can','K12']],f:'host/minihil/cli.py'},
+ {id:'config',x:16,y:136,w:236,h:54,n:'config',s:'şema · validator · ölçekleme',side:'Host',items:[
+  ['plan','pydantic şemaları: hardware, profile','M4'],
+  ['plan','Validator: pin/yetenek, timer paylaşımı, aralık, rezerve pin','M4'],
+  ['plan','Ölçekleme: mühendislik birimi ↔ V/Hz (lineer, tablo, NTC)','M4'],
+  ['plan','profiles/loopback.yaml örneği','M4']],f:'host/minihil/config/'},
+ {id:'runner',x:16,y:216,w:236,h:54,n:'runner',s:'adımlar · kriterler · rapor',side:'Host',items:[
+  ['plan','Testcase YAML: setup, steps (set, wait, measure, expect), teardown','M5'],
+  ['plan','Adım yürütme, kriter değerlendirme, ölçüm kaydı','M5'],
+  ['plan','HTML + JUnit rapor, izlenebilirlik (fw/protokol sürümü, hash)','M5'],
+  ['plan','Yavaş kapalı döngü (10–100 Hz) plant modelleri','M9']],f:'host/minihil/runner/'},
+ {id:'device',x:16,y:296,w:236,h:54,n:'device',s:'Device API · seq · timeout',side:'Host',items:[
+  ['ok','ping()'],
+  ['ok','seq eşleme, 100 ms zaman aşımı, 3 yeniden deneme'],
+  ['plan','get_info, heartbeat (arka planda), reset_to_safe','M1'],
+  ['plan','configure, set, read, get_config','M2'],
+  ['plan','Device(link): transport seçimi','K12']],f:'host/minihil/device.py'},
+ {id:'hproto',x:16,y:376,w:236,h:54,n:'protocol',s:'Packet · COBS · CRC-16',side:'Host',items:[
+  ['ok','Packet encode/decode, CRC-16/CCITT'],
+  ['ok','COBS kodla/çöz, FrameReceiver']],f:'host/minihil/protocol.py'},
+ {id:'hlink',x:16,y:456,w:236,h:54,n:'link',s:'SerialLink · CanIsoTpLink',side:'Host',items:[
+  ['chg','SerialLink: pyserial + COBS (bugün device.py içinde)','K12'],
+  ['plan','CanIsoTpLink: python-can + can-isotp','K12']],f:'host/minihil/device.py'},
+ {id:'core',x:360,y:56,w:484,h:54,n:'core',s:'ana döngü · heartbeat · güvenli durum',side:'Firmware',items:[
+  ['ok','Ana döngü ve durum LED\'leri'],
+  ['plan','Heartbeat watchdog → güvenli durum (K9)','M1'],
+  ['plan','Güvenli durum yöneticisi: açılış, kopma, RESET_TO_SAFE','M1–M2'],
+  ['plan','µs zaman sayacı, zaman damgası','M2']],f:'firmware/src/app/main.c'},
+ {id:'hostlink',x:360,y:136,w:220,h:54,n:'host_link',s:'Dispatch · komutlar',side:'Firmware',items:[
+  ['ok','Dispatch: sürüm, tür, uzunluk kontrolü, hata yanıtları'],
+  ['ok','PING'],
+  ['ok','Oturum değişince yarım çerçeveyi ve eski yanıtı atma'],
+  ['plan','GET_INFO, RESET_TO_SAFE, HEARTBEAT','M1'],
+  ['plan','CONFIGURE, SET, READ, GET_CONFIG','M2'],
+  ['chg','Yalnız paketlerle çalışma (COBS StreamLink\'e taşınır)','K12']],f:'firmware/src/app/host_link.c'},
+ {id:'fproto',x:360,y:243,w:220,h:54,n:'protocol',s:'cobs · crc16 · frame · packet',side:'Firmware',items:[
+  ['ok','cobs, crc16'],
+  ['ok','frame: FrameRx, taşma ve hatadan sonra resync'],
+  ['ok','packet: parse, encode, hata kodları']],f:'firmware/src/protocol/'},
+ {id:'plink',x:360,y:350,w:220,h:54,n:'packet_link',s:'StreamLink · IsoTpLink',side:'Firmware',items:[
+  ['plan','packet_link arayüzü (paket gönder/al)','K12'],
+  ['chg','StreamLink: COBS + host_transport (bugün host_link içinde)','K12'],
+  ['plan','IsoTpLink: ISO 15765-2, akış kontrolü','K12']],f:'firmware/src/app/'},
+ {id:'transport',x:360,y:456,w:220,h:54,n:'host_transport',s:'UART DMA · USB CDC',side:'Firmware',items:[
+  ['ok','host_transport.h: beklemesiz, oturum kimlikli bayt akışı'],
+  ['ok','host_uart: USART2 PA2/PA3, 921600 8N1, DMA RX + TX'],
+  ['ok','rx_ring: dairesel DMA tamponu okuyucu'],
+  ['ok','host_usb: USB CDC adaptörü (f407-usb-debug)'],
+  ['plan','DMA\'sız kartlar için kesmeli UART','M10'],
+  ['plan','CAN sürücüsü (host\'a ayrılmış bus)','K12']],f:'firmware/platform/stm32f4/host_*.c'},
+ {id:'channels',x:640,y:136,w:204,h:54,n:'channels',s:'kanal yöneticisi · tipler',side:'Firmware',items:[
+  ['plan','Kanal yöneticisi: atomik CONFIGURE','M2'],
+  ['plan','gpio_out, gpio_in, dac_out, adc_in','M2'],
+  ['plan','pwm_out, freq_in','M3'],
+  ['plan','uart, can (ECU tarafı)','M7'],
+  ['plan','spi_dac_out','M8'],
+  ['plan','crank_gen motoru, krank senkron yakalama','M9']],f:'firmware/src/channels/'},
+ {id:'hal',x:640,y:243,w:204,h:54,n:'hil_backend.h',s:'donanım soyutlaması',side:'Firmware',items:[
+  ['plan','pin, gpio, adc, dac','M2'],
+  ['plan','timer','M3'],
+  ['plan','uart, can','M7']],f:'firmware/src/include/hil_backend.h'},
+ {id:'backend',x:640,y:350,w:204,h:54,n:'backend/stm32f4',s:'LL, çalışma anında pinmux',side:'Firmware',items:[
+  ['plan','GPIO, ADC, DAC','M2'],
+  ['plan','TIM: prescaler/ARR hesabı','M3'],
+  ['plan','USART, bxCAN','M7'],
+  ['plan','SPI (harici DAC)','M8']],f:'firmware/backend/stm32f4/'},
+ {id:'ecu',x:640,y:456,w:204,h:54,n:'ECU',s:'test edilen cihaz',side:'Dış',ext:1,items:[],
+  txt:'Analog ve dijital girişlerine HIL\'in ürettiği sinyaller gelir. Çıkışları (fan, enjektör, ateşleme…) HIL\'in GPIO, ADC ve capture kanallarıyla ölçülür. 0–3.3 V üstü seviyeler M8\'deki I/O kartını bekler.'},
+ {id:'boards',x:360,y:532,w:484,h:48,n:'boards · platform',s:'clock · LED · fault · startup · host UART ayarları',side:'Firmware',items:[
+  ['ok','Clock 168 MHz, LED\'ler, fault handler\'lar'],
+  ['ok','Kart üstü parçalar güvenli seviyede (LIS3DSH CS, codec reset)'],
+  ['ok','Host UART ayarları: pin, baud, DMA akışları (board.h)'],
+  ['ok','Startup, linker script, CMake preset\'leri'],
+  ['plan','İkinci kart: Nucleo-G474RE veya Nucleo-H743ZI','M10']],f:'firmware/boards/stm32f407_disco/'}
+];
+const byId=Object.fromEntries(M.map(m=>[m.id,m]));
+
+const stat=m=>{
+ if(m.ext)return {s:'',d:0,t:0,ms:''};
+ const t=m.items.length,d=m.items.filter(i=>i[0]==='ok').length;
+ /* 🔁 only when all remaining work is the K12 reshaping. */
+ const s=d===t?'ok':m.items.some(i=>i[0]==='plan'&&i[2]!=='K12')?'plan':'chg';
+ const ms=[...new Set(m.items.filter(i=>i[0]!=='ok').map(i=>i[2]).filter(Boolean))];
+ const msTxt=ms.length>2?ms[0]+'+':ms.join(' ');
+ return {s,d,t,ms:s==='ok'?'':msTxt};
+};
+
+/* Arrows: [x1,y1,x2,y2,label,labelX,labelY,anchor,both] */
+const E=[
+ [72,110,72,136,'',0,0],[196,110,196,136,'Python API',134,127,'middle'],
+ [134,190,134,216,'çözülmüş kanallar (V, Hz)',142,207],
+ [134,270,134,296,'Device metotları',142,287],
+ [134,350,134,376,'Packet',142,367,'',1],
+ [134,430,134,456,'paket gönder / al',142,447,'',1],
+ [470,110,470,136,'ana döngü',478,127],
+ [742,110,742,136,'güvenli durum',750,127],
+ [470,190,470,243,'Parse / Encode',478,220,'',1],
+ [470,297,470,350,'paket',478,327,'',1],
+ [470,404,470,456,'bayt akışı',478,434,'',1],
+ [580,163,640,163,'kanal komutu',610,128,'middle'],
+ [742,190,742,243,'donanım işlemleri',750,220],
+ [742,350,742,297,'uygular',750,327],
+ [742,404,742,456,'V · PWM · GPIO',750,434,'',1]
+];
+
+/* One test command travelling through the system. */
+const STEPS=[
+ {m:['runner'],s:'plan',ms:'M5',t:'runner: testcase\'teki adım okunur: set COOLANT_TEMP = 90 °C'},
+ {m:['config'],s:'plan',ms:'M4',t:'config: profil COOLANT_TEMP\'i AO1\'e bağlar, NTC tablosu 90 °C\'yi 1.85 V\'a çevirir'},
+ {m:['device'],s:'plan',ms:'M2',t:'device: set(\'AO1\', 1.85) çağrısı bir SET isteği olur, seq numarası alır'},
+ {m:['hproto'],s:'ok',t:'protocol: başlık + payload + CRC-16 ile paket kurulur'},
+ {m:['hlink'],s:'chg',ms:'K12',t:'link: paket COBS ile kodlanır, 0x00 ayırıcıyla seri porta yazılır'},
+ {m:['transport'],s:'ok',t:'Kablo ve host_transport: UART 921600 baud, baytlar DMA ile rx_ring\'e düşer'},
+ {m:['plink'],s:'chg',ms:'K12',t:'packet_link (bugün host_link içinde): COBS çözülür, paketin sınırı bulunur'},
+ {m:['fproto'],s:'ok',t:'protocol: Packet_Parse CRC\'yi, sürümü ve uzunluğu doğrular'},
+ {m:['hostlink'],s:'plan',ms:'M2',t:'host_link: Dispatch, SET\'i kanal yöneticisine yönlendirir (bugün yalnız PING var)'},
+ {m:['channels'],s:'plan',ms:'M2',t:'channels: AO1 bir dac_out kanalı, 1.85 V isteğinin aralıkta olduğu kontrol edilir'},
+ {m:['hal','backend'],s:'plan',ms:'M2',t:'hil_backend.h → backend/stm32f4: LL ile DAC kodu yazılır, PA4 = 1.85 V'},
+ {m:['ecu'],s:'',t:'ECU: sıcaklık girişinde 1.85 V görür, motoru 90 °C sanar'},
+ {m:['hostlink','fproto','plink','transport','hlink','hproto','device'],s:'ok',back:1,t:'RESPONSE aynı yoldan döner. Host seq ile eşler, 100 ms içinde gelmezse yeniden dener'},
+ {m:['core','hostlink','channels'],s:'plan',ms:'M1',hb:1,t:'Arka planda: host en geç 250 ms\'de bir HEARTBEAT gönderir. 1000 ms gelmezse core güvenli duruma geçer: DAC 0 V, PWM durur, GPIO high-Z'}
+];
+
+/* Milestones from the plan: work items and acceptance criteria. */
+const MS=[
+ {id:'M0',t:'Repo ve build temeli',m:['boards','transport'],items:[
+  ['ok','Repo, .gitignore, .gitattributes (LF)'],['ok','Dizin yapısı: boards, platform, src, vendor, tests'],
+  ['ok','Vendor: CMSIS, STM32F4 HAL/LL v1.8.5, ST USB Device lib'],['ok','CMake + toolchain + preset\'ler, -Werror'],
+  ['ok','flash hedefi, VS Code task\'ları, ST-LINK debug'],['ok','hil_usb_cdc ve host testleri CTest\'te'],
+  ['ok','Board katmanı: clock, LED\'ler, fault handler\'lar'],['ok','README'],
+  ['ok','[B] Debug ve Release uyarısız'],['ok','[U] hil_usb_cdc testleri geçer'],
+  ['drop','[H] USB echo testi: K11 ile düştü, yerini M1\'deki UART PING aldı'],
+  ['ok','[H] VS Code ST-LINK debug main\'de durur']]},
+ {id:'M1',t:'Protokol v1',m:['hostlink','fproto','transport','hproto','device','cli','core','hlink'],items:[
+  ['plan','PROTOCOL.md taslağı: gözden geçirme bekliyor'],
+  ['ok','Host bağlantısı soyutlaması (K11): host_transport.h, host_link, UART (DMA), USB adaptörü'],
+  ['ok','Firmware: cobs, crc16, frame, packet, komut yönlendirme, PING'],
+  ['plan','Firmware: GET_INFO, RESET_TO_SAFE, HEARTBEAT'],
+  ['ok','Host: minihil.device ve hilctl ping'],['plan','Host: hilctl info'],
+  ['plan','Heartbeat zaman aşımı → güvenli durum (K9)'],
+  ['ok','[U] COBS/CRC vektörleri, bozuk çerçeve sonrası resync'],
+  ['ok','[U] PING vektörü, 255 bayt payload, USB meşgul, yeniden bağlanma'],
+  ['ok','[U] rx_ring, USB adaptöründe oturum ve hata bildirimi'],
+  ['ok','[B] f407-debug, f407-release, f407-usb-debug uyarısız'],
+  ['plan','[H] UART üzerinden hilctl ping (3.3 V USB-UART, PA2/PA3)'],
+  ['plan','[H] 10.000 PING: kayıp 0, ortalama ve p99 gecikme'],
+  ['plan','[H] Host süreci öldürülünce heartbeat süresinde güvenli durum']]},
+ {id:'M2',t:'Kanal modeli ve temel kanallar',sub:'GPIO, DAC, ADC',m:['channels','hal','backend','hostlink','core','device','cli'],items:[
+  ['plan','hil_backend.h: pin, gpio, adc, dac'],['plan','Kanal yöneticisi: CONFIGURE (atomik), SET, READ, GET_CONFIG'],
+  ['plan','gpio_out, gpio_in, dac_out, adc_in (çoklu örnek + ortalama)'],['plan','hardware/stm32f407_disco.yaml v0, rezerve pinler'],
+  ['plan','hilctl configure | set | read'],['plan','Loopback kablolama dokümanı'],
+  ['plan','[U] Kanal yöneticisi mantığı, mock backend'],['plan','[H] DAC→ADC 0–3.0 V, hata ≤ ±30 mV'],
+  ['plan','[H] GPIO loopback 1000 toggle, hata 0'],['plan','[H] RESET_TO_SAFE sonrası çıkışlar pasif']]},
+ {id:'M3',t:'Timer kanalları',sub:'PWM üretimi, frekans ölçümü',m:['channels','hal','backend'],items:[
+  ['plan','Timer + kanal + AF eşlemesi, prescaler/ARR hesabı'],['plan','pwm_out, freq_in (input capture)'],
+  ['plan','Timer paylaşım kuralları hardware/ dosyasında'],['plan','[U] Prescaler/ARR hata tablosu'],
+  ['plan','[H] PWM→capture 10 Hz–100 kHz, frekans < %0.1, duty < %1'],['plan','[H] Çakışan frekans isteği reddedilir']]},
+ {id:'M4',t:'Host yapılandırma katmanı',m:['config','cli'],items:[
+  ['plan','pydantic şemaları: hardware, profile'],['plan','Validator, anlaşılır hata mesajları'],
+  ['plan','Ölçekleme: birim ↔ V/Hz, NTC tablosu'],['plan','minihil apply: doğrula → CONFIGURE → GET_CONFIG karşılaştır'],
+  ['plan','profiles/loopback.yaml'],['plan','[U] Her kural için negatif test'],['plan','[H] Loopback profili birebir geri okunur']]},
+ {id:'M5',t:'Test runner ve raporlama',m:['runner','cli','config'],items:[
+  ['plan','Testcase YAML formatı'],['plan','Runner: adım, kriter, ölçüm kaydı, timeout'],
+  ['plan','HTML + JUnit rapor, izlenebilirlik'],['plan','minihil run testcases/loopback/'],
+  ['plan','Loopback testleri + kasıtlı FAIL örneği'],['plan','[U] Simüle cihazla PASS/FAIL/timeout/hata'],
+  ['plan','[H] Loopback seti CLI\'dan koşar, raporlar doğru']]},
+ {id:'M6',t:'Masaüstü GUI v1',sub:'Faz 1 sonu: MVP',m:['gui'],items:[
+  ['plan','Bağlantı paneli'],['plan','Profil editörü'],['plan','Canlı kanal paneli'],['plan','Test editörü ve runner'],
+  ['plan','[H] Profil → uygulama → test → rapor akışı yalnız GUI\'den']]},
+ {id:'M7',t:'Haberleşme kanalları',sub:'UART, CAN (ECU tarafı)',m:['channels','hal','backend'],items:[
+  ['plan','uart kanalı: zaman damgalı TX/RX, istek-yanıt süresi'],['plan','ECU ile UART handshake testi'],
+  ['plan','can kanalı (bxCAN + transceiver), host bağlantısından ayrı bus'],['plan','python-can uyumlu arayüz değerlendirmesi']]},
+ {id:'M8',t:'I/O koşullandırma kartı',sub:'donanım',m:['channels','backend'],items:[
+  ['plan','Gereksinim listesi: 0–5 V analog, 12 V dijital, yükler, koruma'],['plan','SPI DAC + opamp, 12 V sürücüler, ölçüm devreleri'],
+  ['plan','spi_dac_out kanalı, hardware/minihil_io_rev1.yaml'],['plan','Kalibrasyon: kazanç/offset host\'ta']]},
+ {id:'M9',t:'Kapalı döngü ve motorlar',m:['channels','backend','runner'],items:[
+  ['plan','crank_gen: timer + DMA, 60-2, rpm rampası, kam'],['plan','Krank açısına senkron yakalama'],
+  ['plan','Host\'ta 10–100 Hz plant modelleri']]},
+ {id:'M10',t:'İkinci kart ve CAN host bağlantısı',sub:'Faz 3: taşınabilirlik · K12 maddeleri CAN\'li kart gelince',m:['boards','backend','transport','plink','hlink','device'],items:[
+  ['plan','Aday: Nucleo-G474RE veya Nucleo-H743ZI'],['plan','Yeni backend + boards + hardware dosyası, taşınabilir katmanlar değişmeden'],
+  ['plan','Loopback seti ikinci kartta PASS'],['plan','Kartın host UART\'ı: DMA yoksa kesmeyle'],
+  ['plan','K12: packet_link arayüzü, StreamLink'],['plan','K12: IsoTpLink (ISO 15765-2)'],
+  ['plan','K12: Device(link), SerialLink, CanIsoTpLink, hilctl --link'],['plan','K12: PROTOCOL.md CAN/ISO-TP eşlemesi'],
+  ['plan','[U] ISO-TP segmentasyon: 0, 7, 8, 62, 263 bayt'],['plan','[U] Aynı komut testleri iki link üzerinde'],
+  ['plan','[H] CAN üzerinden 10.000 PING']]}
+];
+
+const CT=[
+ ['GUI ↔ minihil','Python API çağrıları (aynı süreç)','plan','M6'],
+ ['runner ↔ device','ECU sinyali çözülmüş, fiziksel değerli komutlar (V, Hz)','plan','M5'],
+ ['device ↔ link','Packet nesneleri','chg','K12'],
+ ['Host ↔ firmware','Protokol v1: COBS + CRC-16 paketleri, UART 921600','ok','PING'],
+ ['host_link ↔ packet_link','Tam paketler (başlık + payload + CRC)','chg','K12'],
+ ['StreamLink ↔ host_transport','Beklemesiz bayt akışı, oturum kimliği','ok',''],
+ ['host_link ↔ channels','configure / set / read / güvenli durum','plan','M2'],
+ ['channels ↔ hil_backend.h','MCU\'dan bağımsız donanım işlemleri','plan','M2']
+];
+
+const LY=[
+ ['testcases/ecu_x/fan_control.yaml','"COOLANT_TEMP = 90 °C" → "FAN_OUT aktif mi?"','runner ⏳ M5'],
+ ['profiles/ecu_x.yaml','COOLANT_TEMP → AO1, NTC tablosu (°C → V) · FAN_OUT → DI3','config ⏳ M4'],
+ ['hardware/stm32f407_disco.yaml','AO1 → DAC1_OUT1 (PA4), 0–3.3 V · DI3 → PB1, giriş','validator ⏳ M2–M4'],
+ ['firmware: channels + backend','PA4 analog mod, DAC kanal 1 açık, pin yalnız burada','⏳ M2']
+];
+
+const KR=[
+ ['K1','Tek genel firmware; ECU profili çalışma anında host bağlantısından gelir.'],
+ ['K2','Test yürütme host\'ta; zaman kritik işler firmware\'de kanal veya motor olarak.'],
+ ['K3','Bare-metal, RTOS yok; STM32 LL. ST USB lib yalnız USB seçeneği için.'],
+ ['K4','Zephyr yok; taşınabilirlik hil_backend.h ile.'],
+ ['K5','CMake + Ninja + arm-none-eabi-gcc, STM32_Programmer_CLI, Cortex-Debug.'],
+ ['K6','İkili protokol: COBS + CRC-16, sürümlü başlık, little-endian.'],
+ ['K7','Üç katmanlı YAML: hardware → profiles → testcases.'],
+ ['K8','Host: Python 3.13, minihil + PySide6, pydantic, HTML ve JUnit rapor.'],
+ ['K9','Güvenli durum: açılış, kopma, heartbeat aşımı, RESET_TO_SAFE.'],
+ ['K10','Doğrulama host\'ta; firmware yalnız geçersiz komutu reddeder.'],
+ ['K11','✅ Host bağlantısı varsayılan UART; USB CDC derleme seçeneği.'],
+ ['K12','⏳ Soyutlama paket seviyesinde: akışta COBS, CAN\'de ISO-TP. Kod CAN\'li kartla.']
+];
+
+const svg=document.getElementById('dia');
+const cx=m=>m.x+m.w/2,cy=m=>m.y+m.h/2;
+let state={sel:'hostlink',step:8,ms:''};
+
+function drawStatic(){
+ let h='<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>';
+ h+='<text class="col" x="16" y="36">Host (PC, Python)</text><text class="col" x="360" y="36">Firmware (STM32)</text>';
+ h+='<line class="wire" x1="252" y1="483" x2="360" y2="483"/><text class="el" x="306" y="474" text-anchor="middle">UART 921600</text><text class="el" x="306" y="500" text-anchor="middle">USB · CAN ⏳</text>';
+ h+=E.map(([x1,y1,x2,y2,l,lx,ly,a,b])=>`<line class="ed" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#ah)"${b?' marker-start="url(#ah)"':''} style="color:var(--ink)"/>`+(l?`<text class="el" x="${lx}" y="${ly}"${a?` text-anchor="${a}"`:''}>${esc(l)}</text>`:'')).join('');
+ h+='<g id="routes"></g>';
+ h+=M.map(m=>{
+  const st=stat(m),cls=m.ext?'ext':st.s;
+  const bar=st.t&&st.s!=='ok'?`<rect class="pt" x="${m.x+10}" y="${m.y+m.h-9}" width="${m.w-20}" height="4" rx="2"/><rect class="pg" x="${m.x+10}" y="${m.y+m.h-9}" width="${(m.w-20)*st.d/st.t}" height="4" rx="2"/>`:'';
+  return `<g class="m" data-id="${m.id}" tabindex="0" role="button" aria-label="${esc(m.n)}"><rect class="bx ${cls}" x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" rx="7"/>`+
+   `<text class="nm" x="${m.x+10}" y="${m.y+21}">${esc(m.n)}</text><text class="sb" x="${m.x+10}" y="${m.y+38}">${esc(m.s)}</text>`+
+   (st.s?`<text class="sy" x="${m.x+m.w-9}" y="${m.y+21}" text-anchor="end">${SY[st.s]}</text>`:'')+
+   (st.ms&&m.w>150?`<text class="ms" x="${m.x+m.w-30}" y="${m.y+20}" text-anchor="end">${esc(st.ms)}</text>`:'')+bar+'</g>';
+ }).join('');
+ svg.innerHTML=h;
+}
+
+function itemRow(i){
+ const drop=i[0]==='drop';
+ return `<li><span>${drop?'✕':SY[i[0]]}</span><span${drop?' class="drop"':''}>${esc(i[1])}</span><small>${esc(i[2]||'')}</small></li>`;
+}
+
+function renderDetail(){
+ const m=byId[state.sel],st=stat(m);
+ const el=document.getElementById('detail');
+ el.innerHTML=`<h3>${st.s?SY[st.s]+' ':''}${esc(m.n)}</h3><div class="note" style="margin:0">${esc(m.side)}${st.t?` · ${st.d}/${st.t} madde kodda`:''}</div>`+
+  (m.txt?`<p style="margin-top:10px">${esc(m.txt)}</p>`:`<ul class="items">${m.items.map(itemRow).join('')}</ul>`)+
+  (m.f?`<div class="files">Konum: <code>${esc(m.f)}</code></div>`:'');
+}
+
+function renderRoute(){
+ const s=STEPS[state.step],g=svg.querySelector('#routes');
+ const fwd=STEPS.slice(0,Math.min(state.step,11)+1).filter(x=>!x.back&&!x.hb).flatMap(x=>x.m);
+ const pts=a=>a.map(id=>`${cx(byId[id])},${cy(byId[id])}`).join(' ');
+ let h='';
+ if(!s.hb){
+  h+=`<polyline class="route${s.back?' faded':''}" points="${pts(fwd)}"/>`;
+  if(s.back)h+=`<polyline class="route back" points="${pts(s.m)}"/>`;
+  const last=byId[s.back?s.m[s.m.length-1]:fwd[fwd.length-1]];
+  h+=`<circle class="dot" cx="${cx(last)}" cy="${cy(last)}" r="7"/>`;
+ }
+ g.innerHTML=h;
+ document.getElementById('stepn').textContent=`Bir test komutunun yolculuğu · adım ${state.step+1}/${STEPS.length}`+(s.s?` · ${SY[s.s]}${s.ms?' '+s.ms:''}`:'');
+ document.getElementById('stept').textContent=s.t;
+}
+
+function highlight(){
+ const ids=new Set(state.ms?MS.find(x=>x.id===state.ms).m:STEPS[state.step].m);
+ svg.querySelectorAll('g.m').forEach(g=>{g.classList.toggle('hl',ids.has(g.dataset.id));g.classList.toggle('sel',g.dataset.id===state.sel)});
+}
+
+function renderMs(){
+ document.getElementById('mslist').innerHTML=MS.map(x=>{
+  const live=x.items.filter(i=>i[0]!=='drop'),d=live.filter(i=>i[0]==='ok').length,t=live.length;
+  const s=d===t?'ok':'plan';
+  return `<details data-ms="${x.id}"${x.id==='M1'?' open':''}><summary><span class="id">${x.id}</span><span class="tt">${SY[s]} ${esc(x.t)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</span><span class="track"><span style="width:${100*d/t}%"></span></span><span class="n">${d}/${t}</span></summary><div class="body"><ul class="items">${x.items.map(itemRow).join('')}</ul></div></details>`;
+ }).join('');
+}
+
+function renderStatic(){
+ const st=M.filter(m=>!m.ext).map(stat);
+ const c=k=>st.filter(x=>x.s===k).length;
+ const m1=MS[1].items,m1d=m1.filter(i=>i[0]==='ok').length;
+ document.getElementById('figs').innerHTML=[
+  [`${c('ok')} ✅`,'modül tamamen kodda'],[`${c('chg')} 🔁`,'modül K12 ile değişecek'],[`${c('plan')} ⏳`,'modülde iş var'],
+  [`${m1d}/${m1.length}`,'M1 maddesi tamam'],['0/3','M1 donanım kriteri (kart bekleniyor)']
+ ].map(([b,s])=>`<div class="fig"><b>${b}</b><span>${s}</span></div>`).join('');
+ document.getElementById('contracts').innerHTML=CT.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td>${SY[r[2]]} ${esc(r[3])}</td></tr>`).join('');
+ document.getElementById('layers').innerHTML=LY.map((r,i)=>`${i?'<div class="down" aria-hidden="true">↓</div>':''}<div class="layer"><span class="who">${esc(r[2])}</span><b><code>${esc(r[0])}</code></b><span>${esc(r[1])}</span></div>`).join('');
+ document.getElementById('kararlar').innerHTML=KR.map(r=>`<div><b>${r[0]}</b>${esc(r[1])}</div>`).join('');
+}
+
+function update(){renderDetail();renderRoute();highlight();window.claude?.hot?.snapshot?.(()=>state)}
+
+function go(d){state.step=Math.max(0,Math.min(STEPS.length-1,state.step+d));state.ms='';
+ const ids=STEPS[state.step].m;state.sel=ids[ids.length-1];
+ update()}
+
+function start(saved){
+ if(saved&&byId[saved.sel]&&STEPS[saved.step])state={...state,...saved};
+ drawStatic();renderStatic();renderMs();update();
+ svg.addEventListener('click',e=>{const g=e.target.closest('g.m');if(g){state.sel=g.dataset.id;update()}});
+ svg.addEventListener('keydown',e=>{const g=e.target.closest('g.m');if(g&&(e.key==='Enter'||e.key===' ')){e.preventDefault();state.sel=g.dataset.id;update()}});
+ document.getElementById('prev').addEventListener('click',()=>go(-1));
+ document.getElementById('next').addEventListener('click',()=>go(1));
+ document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,summary'))return;if(e.key==='ArrowLeft')go(-1);if(e.key==='ArrowRight')go(1)});
+ /* Click (mouse, Enter or Space on summary) fires before the details element toggles. */
+ document.getElementById('mslist').addEventListener('click',e=>{
+  const sm=e.target.closest('summary');if(!sm)return;
+  const d=sm.parentElement,opening=!d.open;
+  state.ms=opening?d.dataset.ms:(state.ms===d.dataset.ms?'':state.ms);update();
+ });
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
