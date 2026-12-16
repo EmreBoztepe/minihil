@@ -4,7 +4,7 @@ from io import StringIO
 import unittest
 from unittest.mock import patch
 
-from minihil.cli import main
+from minihil.cli import DEFAULT_BAUDRATE, main
 from minihil.device import Device, DeviceError
 from minihil.protocol import DELIMITER, ERROR, MAX_ENCODED, PING, REQUEST, RESPONSE
 from minihil.protocol import FrameReceiver, Packet, cobs_decode, cobs_encode
@@ -141,6 +141,14 @@ class CliTests(unittest.TestCase):
             self.assertEqual(main(["ping", "COM5"]), 0)
         self.assertIn("PING OK (2 bytes)", output.getvalue())
         self.assertEqual(port.writes, [DELIMITER, PING_REQUEST])
+        self.assertEqual(open_serial.call_args.args, ("COM5", DEFAULT_BAUDRATE))
+
+    def test_ping_uses_requested_baud(self):
+        port = FakeSerial((PING_REPLY,))
+        with patch("minihil.cli.serial.Serial") as open_serial, redirect_stdout(StringIO()):
+            open_serial.return_value.__enter__.return_value = port
+            self.assertEqual(main(["ping", "COM7", "--baud", "115200"]), 0)
+        self.assertEqual(open_serial.call_args.args, ("COM7", 115200))
 
     def test_serial_open_error_sets_nonzero_status(self):
         output = StringIO()

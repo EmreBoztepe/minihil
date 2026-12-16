@@ -5,22 +5,25 @@ platformu. İlk hedef kart STM32F407 Discovery'dir, mimari başka kartlara
 taşınabilecek şekilde tasarlanmıştır.
 
 - Karta **tek bir genel firmware** yüklenir. Kanal yapılandırması (ECU profili)
-  USB üzerinden çalışma anında gönderilir.
+  host bağlantısı üzerinden çalışma anında gönderilir. Varsayılan bağlantı **UART**'tır
+  (her kartta bulunur). USB device'ı olan kartlarda USB CDC seçeneği de vardır.
 - Test case'leri host'ta (Python) koşar ve PASS/FAIL raporu üretir.
 
 Mimari, kararlar ve milestone'lar için: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
 
 ## Durum
 
-**M1: Protokol v1.** Firmware USB CDC üzerinden `PING` yanıtı üretiyor. PC tarafında `hilctl ping` var.
+**M1: Protokol v1.** Firmware UART (veya isteğe bağlı USB CDC) üzerinden `PING` yanıtı üretiyor. PC tarafında `hilctl ping` var.
 
 ## Dizin yapısı
 
 ```
 firmware/
   boards/stm32f407_disco/   clock, board init, startup, linker script
-  platform/stm32f4/         USB CDC katmanı (hil_usb_cdc) ve ST USB glue
-  src/app/                  uygulama (main)
+  platform/stm32f4/         host transport'ları: UART + DMA (host_uart), USB CDC (host_usb, hil_usb_cdc, ST USB glue)
+  src/app/                  uygulama (main), protokol uç noktası (host_link), host_transport.h arayüzü
+  src/protocol/             COBS, CRC-16, çerçeve ve paket kodu
+  src/util/                 taşınabilir yardımcılar (rx_ring)
   vendor/                   CMSIS, STM32F4 HAL/LL v1.8.5, ST USB Device lib
   tests/                    host unit testleri (mock'larla)
 host/tools/                 PC tarafı doğrulama araçları
@@ -45,6 +48,9 @@ cmake --preset f407-debug                         # veya f407-release
 cmake --build --preset f407-debug                 # build/f407-debug/minihil.{elf,hex,bin,map}
 cmake --build --preset f407-debug --target flash  # ST-LINK (CN1) ile yükle
 ```
+
+Host bağlantısı `MINIHIL_HOST_LINK` ile seçilir: `uart` (varsayılan, `f407-debug`/`f407-release`)
+veya `usb` (`f407-usb-debug` preset'i, CN5 üzerinden USB CDC).
 
 Host unit testleri:
 
@@ -71,21 +77,31 @@ python -m pip install ./host
 python -m unittest discover -s host/tests -v
 ```
 
-`hilctl ping COM5`, `PING` komutunu destekleyen firmware yüklendiğinde USB CDC
-üzerinden protokol yanıtını doğrular.
+`hilctl ping COM5` kartın protokol yanıtını doğrular. Varsayılan baud 921600'dür
+(`--baud` ile değiştirilir, firmware'deki `BOARD_HOST_UART_BAUD` ile aynı olmalı). USB CDC
+build'inde baud değeri önemsizdir.
 
-## Donanımda doğrulama (USB CDC echo)
+## Donanımda doğrulama (UART)
 
-Bu M0 testi için `7a68dec` commit'inden derlenmiş ham echo firmware'ini kullan.
+STM32F407 Discovery'de host bağlantısı USART2'dir. **3.3 V** seviyeli bir USB-UART
+çevirici kullan (5 V TTL çevirici kullanma):
 
-1. Firmware'i CN1 (ST-LINK) üzerinden yükle.
-2. PC'yi **CN5** (USB OTG FS, micro-USB) konnektörüne bağla. Yeşil LED yanıp söner, mavi LED USB yapılandırılınca yanar.
-3. Yeni COM portunu bul ve testi çalıştır:
+| Çevirici | Discovery |
+|---|---|
+| TX | PA3 (USART2 RX) |
+| RX | PA2 (USART2 TX) |
+| GND | GND |
+
+1. Firmware'i CN1 (ST-LINK) üzerinden yükle (`f407-debug`).
+2. Çeviriciyi bağla, COM portunu bul ve `PING` gönder:
 
 ```powershell
 python -m serial.tools.list_ports
-python host/tools/usb_cdc_echo_test.py COM5
+hilctl ping COM5
 ```
 
-Tüm boyutlar için `PASS` görülmeli. CN5'i çıkarıp takınca test tekrar geçmeli.
-Kırmızı LED, USB katmanında bir hata olduğunu veya firmware'in fatal hataya düştüğünü gösterir.
+`PING OK (2 bytes)` görülmeli. Yeşil LED firmware'in çalıştığını gösterir, mavi LED
+yanıtlanan her istekte durum değiştirir. Kırmızı LED, host bağlantısında bir DMA/USB
+hatası olduğunu veya firmware'in fatal hataya düştüğünü gösterir.
+
+USB CDC build'i (`f407-usb-debug`) ile PC **CN5**'e (USB OTG FS, micro-USB) bağlanır.

@@ -7,7 +7,7 @@
       "hidden": true,
       "generator": "Ninja",
       "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
-      "cacheVariables": { "MINIHIL_BOARD": "stm32f407_disco" }
+      "cacheVariables": { "MINIHIL_BOARD": "stm32f407_disco", "MINIHIL_HOST_LINK": "uart" }
     },
     {
       "name": "f407-debug",
@@ -24,6 +24,13 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
     {
+      "name": "f407-usb-debug",
+      "displayName": "STM32F407 Discovery — Debug, host link over USB CDC (CN5)",
+      "inherits": "fw-base",
+      "binaryDir": "${sourceDir}/build/f407-usb-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "MINIHIL_HOST_LINK": "usb" }
+    },
+    {
       "name": "host-tests",
       "displayName": "Host unit tests (native gcc)",
       "generator": "Ninja",
@@ -34,6 +41,7 @@
   "buildPresets": [
     { "name": "f407-debug", "configurePreset": "f407-debug" },
     { "name": "f407-release", "configurePreset": "f407-release" },
+    { "name": "f407-usb-debug", "configurePreset": "f407-usb-debug" },
     { "name": "host-tests", "configurePreset": "host-tests" }
   ],
   "testPresets": [

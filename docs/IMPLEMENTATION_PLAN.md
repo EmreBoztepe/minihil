@@ -1,6 +1,6 @@
 # minihil — Uygulama Planı ve Milestone'lar
 
-> Durum: v1 — 29 Kasım 2026
+> Durum: v1.1 — 16 Aralık 2026 (K11: host bağlantısı UART)
 > Projenin mimari kararları ve yol haritası için tek geçerli kaynak bu dokümandır.
 
 ---
@@ -11,7 +11,7 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 
 - Kullanıcı masaüstü arayüzde HIL kanallarını yapılandırır (PWM/frekans üretimi,
   ADC ölçümü, DAC çıkışı, dijital I/O, ileride UART/CAN, krank simülasyonu).
-- Yapılandırma (ECU profili) karta USB üzerinden **çalışma anında** gönderilir.
+- Yapılandırma (ECU profili) karta host bağlantısı (varsayılan UART) üzerinden **çalışma anında** gönderilir.
 - İkinci arayüzde test case'leri oluşturulur, kriterlerle koşulur ve PASS/FAIL
   raporlanır.
 
@@ -19,9 +19,9 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 
 | # | Karar | Gerekçe |
 |---|---|---|
-| **K1** | **Tek genel firmware**, karta bir kez yüklenir. Kanal yapılandırması (ECU profili) USB üzerinden çalışma anında gönderilir. Profil başına kod üretip derleme/flashlama yapılmaz. | ECU değiştirmek için derleme/flash/toolchain gerekmez. Test sırasında parametreler zaten çalışma anında değişecek, profil de aynı kanaldan gider. |
+| **K1** | **Tek genel firmware**, karta bir kez yüklenir. Kanal yapılandırması (ECU profili) host bağlantısı (K11) üzerinden çalışma anında gönderilir. Profil başına kod üretip derleme/flashlama yapılmaz. | ECU değiştirmek için derleme/flash/toolchain gerekmez. Test sırasında parametreler zaten çalışma anında değişecek, profil de aynı kanaldan gider. |
 | **K2** | **Test yürütme host'ta** (Python). Firmware uyaran üretir, ölçer ve zaman damgası verir. Zaman açısından kritik işler firmware'de "kanal tipi" veya "motor" (engine) olarak koşar. | Test mantığı değişince firmware değişmez. Raporlama ve CI host'ta kolay. Kapalı döngü (krank vb.) firmware motorlarıyla eklenir (M9). |
-| **K3** | **Bare-metal, RTOS yok.** Çevre birimleri **STM32 LL** ile kurulur. Mevcut ST USB Device kütüphanesi (HAL PCD üzerinde) korunur. | LL ile pinmux ve timer'lar çalışma anında serbestçe kurulur. USB katmanı zaten çalışıyor ve test edilmiş; TinyUSB'ye geçmenin şimdilik faydası yok. |
+| **K3** | **Bare-metal, RTOS yok.** Çevre birimleri **STM32 LL** ile kurulur. ST USB Device kütüphanesi (HAL PCD üzerinde) yalnız isteğe bağlı USB host bağlantısı için korunur (K11). | LL ile pinmux ve timer'lar çalışma anında serbestçe kurulur. USB katmanı çalışıyor ve unit testli; TinyUSB'ye geçmenin şimdilik faydası yok. |
 | **K4** | **Zephyr kullanılmaz.** Taşınabilirlik `hil_backend` arayüzü ile sağlanır. | Devicetree derleme anında çözülür, K1 ile çelişir. Asıl donanım arayüzü MCU pinleri değil, HIL kanallarıdır. |
 | **K5** | **Build: CMake + Ninja + arm-none-eabi-gcc** (STM32Cube bundle, 13.3.1). Flash: `STM32_Programmer_CLI`. Debug: VS Code (Cortex-Debug + ST-LINK GDB server). CubeMX/CubeIDE artık kullanılmaz, `.ioc` sadece referans olarak tutulur. | Komut satırından tekrarlanabilir build, CI'a uygun, IDE bağımsız. |
 | **K6** | **Protokol: ikili (binary), COBS çerçeveleme + CRC-16**, sabit başlık (sürüm, mesaj tipi, sıra no). Payload'lar little-endian sabit yapılar. Okunabilirlik için host'ta `hilctl` CLI. | MCU'da JSON parser gerekmez, boyutlar deterministik, ileride ADC akışı (streaming) için uygun. Hatalı paket sonrası yeniden senkronizasyon COBS ile doğal. |
@@ -29,6 +29,7 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 | **K8** | **Host: Python 3.13**, `minihil` paketi (kütüphane + CLI), **PySide6** masaüstü GUI, pydantic şema doğrulama, HTML + JUnit rapor. | Arayüz, runner ve cihaz kütüphanesi tek dilde. `pyserial`, `python-can`, `pyqtgraph` hazır. |
 | **K9** | **Güvenli durum:** Açılışta, bağlantı kopunca, heartbeat zaman aşımında ve `RESET_TO_SAFE` komutunda tüm çıkışlar pasife (DAC 0V, PWM durur, GPIO high-Z) alınır. | ECU'ya kontrolsüz sinyal gitmemeli. |
 | **K10** | **Doğrulama/akıl kontrolü host'ta**, firmware sadece temel kontrolleri yapar ve geçersiz komutu reddeder. | Çakışma tespiti, öneriler ve anlaşılır hata mesajları Python'da çok daha kolay. |
+| **K11** | **Host bağlantısı varsayılan olarak UART** (8N1, akış kontrolü yok, F407'de USART2 PA2/PA3 + DMA, 921600 baud). Protokol katmanı `host_transport.h` arayüzü üzerinden transport'tan bağımsızdır. USB CDC, USB device'ı olan kartlar için derleme seçeneği olarak kalır (`MINIHIL_HOST_LINK=usb`, `f407-usb-debug`). (16.12.2026, K1/K3'ü günceller) | Her kartta USB device portu yok, ama UART neredeyse her kartta erişilebilir (Nucleo'larda ST-LINK VCP olarak). COBS bayt akışı için tasarlandığından protokol değişmez. Bağlantı kopması USB'deki gibi algılanamaz, heartbeat (K9) ile yakalanır. |
 
 ## 3. Mimari
 
@@ -41,14 +42,14 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 │    ├─ runner: adım yürütme, kriter değerlendirme, rapor           │
 │    └─ device: protokol (COBS+CRC), transport (pyserial)           │
 └───────────────────────────────┬───────────────────────────────────┘
-                                │ USB CDC (CN5)
+                                │ UART (varsayılan) / USB CDC (seçenek)
 ┌───────────────────────── Firmware (STM32) ────────────────────────┐
 │  core      : ana döngü, zaman (µs sayaç), heartbeat, güvenli durum│
 │  protocol  : COBS, CRC, komut dağıtıcı            (taşınabilir)   │
 │  channels  : kanal yöneticisi + kanal tipleri     (taşınabilir)   │
 │  ──────────── hil_backend.h (donanım soyutlama arayüzü) ───────── │
 │  backend/stm32f4 : LL ile GPIO, ADC, DAC, TIM, (SPI, UART, CAN)   │
-│  platform  : USB CDC (mevcut hil_usb_cdc), clock, startup         │
+│  platform  : host_transport (UART+DMA / USB CDC), clock, startup  │
 └───────────────────────────────────────────────────────────────────┘
 ```
 
@@ -94,7 +95,7 @@ mini_hil/
 │   │   ├── channels/              kanal yöneticisi ve tipleri
 │   │   └── include/hil_backend.h
 │   ├── backend/stm32f4/           LL implementasyonu
-│   ├── platform/stm32f4/          hil_usb_cdc + ST USB glue
+│   ├── platform/stm32f4/          host_transport: UART (DMA), isteğe bağlı USB CDC + ST USB glue
 │   └── tests/                     taşınabilir kodun host unit testleri
 ├── host/
 │   ├── pyproject.toml
@@ -132,20 +133,24 @@ Amaç: USB CDC echo firmware'ini yeni repoda, CMake ile derleyip flashlamak.
 Kabul:
 - [x] [B] Temiz build, Debug ve Release, uyarısız (29.11.2026: Flash 17.3 KB / RAM 9.1 KB, Debug)
 - [x] [U] `hil_usb_cdc` host testleri geçer
-- [ ] [H] Flash sonrası `usb_cdc_echo_test.py` tüm boyutlarda PASS, CN5 çıkar-tak sonrası tekrar PASS
+- [ ] ~~[H] Flash sonrası `usb_cdc_echo_test.py` tüm boyutlarda PASS, CN5 çıkar-tak sonrası tekrar PASS~~ K11 ile düştü: echo firmware'i artık yok, host bağlantısının donanım kabulü M1'deki UART `PING` testleriyle yapılır.
 - [x] [H] VS Code ST-LINK debug oturumu `main`'de durur (03.12.2026: Cortex-Debug + ST-LINK GDB server 7.11. ST-LINK firmware V2J31 → V2J45M31 güncellemesi gerekti. Flash + verify de donanımda geçti)
 
 #### M1 — Protokol v1
 Amaç: Host ile firmware arasında güvenilir, sürümlü komut/yanıt kanalı.
 
 - [ ] [Protokol v1 taslağı](PROTOCOL.md): COBS + CRC-16/CCITT çerçeveleme, başlık (sürüm, paket türü, komut tipi, seq, uzunluk) ve hata kodları. Taslak 03.12.2026'da yazıldı, gözden geçirme bekliyor.
-- [ ] Firmware: `cobs`, `crc16`, `frame`, `packet`, USB CDC komut yönlendirmesi ve `PING` eklendi. `GET_INFO` (fw sürümü, board id, protokol sürümü, desteklenen kanal tipleri), `RESET_TO_SAFE` ve `HEARTBEAT` bekliyor.
+- [x] Host bağlantısı soyutlaması (K11): `host_transport.h`, transport'tan bağımsız `host_link` (komut yönlendirme), UART transport'u (USART2 + DMA, kesmesiz) ve USB CDC adaptörü. Varsayılan build UART (16.12.2026)
+- [ ] Firmware: `cobs`, `crc16`, `frame`, `packet`, komut yönlendirmesi ve `PING` eklendi. `GET_INFO` (fw sürümü, board id, protokol sürümü, desteklenen kanal tipleri), `RESET_TO_SAFE` ve `HEARTBEAT` bekliyor.
 - [ ] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme) ve `hilctl ping` eklendi. `hilctl info` bekliyor.
 - [ ] Heartbeat zaman aşımı → güvenli durum (K9)
 
 Kabul:
 - [x] [U] COBS/CRC için bilinen vektörler. Bozuk/eksik/aşırı uzun çerçeve sonrası resync (03.12.2026: `test_cobs`, `test_crc16`, `test_frame_packet`)
 - [x] [U] `PING` yanıtı bilinen vektörle eşleşir. 255 bayt payload, USB TX meşgul durumu, hatalı paket ve yeniden bağlanma `test_hil_usb_cdc` ile doğrulandı.
+- [x] [U] UART RX halka tamponu (`rx_ring`): kısmi okuma, sarmalama (wrap), DMA sayacı sınır durumu `test_rx_ring` ile. USB adaptöründe oturum değişimi ve hata bildirimi `test_hil_usb_cdc` ile (16.12.2026)
+- [x] [B] `f407-debug`, `f407-release` (UART) ve `f407-usb-debug` uyarısız derlenir (16.12.2026: UART Debug Flash 7.9 KB / RAM 3.9 KB)
+- [ ] [H] UART üzerinden `hilctl ping` PASS (3.3 V USB-UART çevirici, PA2/PA3, 921600 baud)
 - [ ] [H] 10.000 `PING`: kayıp 0, gecikme istatistiği (ortalama/p99) raporlanır
 - [ ] [H] Host süreci öldürülünce firmware heartbeat süresi içinde güvenli duruma geçer
 
@@ -242,13 +247,14 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 
 | Konu | Not |
 |---|---|
-| Discovery üzerindeki kart içi bileşenler | PA4 (audio codec I2S WS), PA5–7 (ivmeölçer SPI), PB6/PB9 (codec I2C), PD12–15 (LED'ler) vb. `hardware/` dosyasında rezerve/uyarılı olarak işaretlenmeli. |
+| Discovery üzerindeki kart içi bileşenler | PA4 (audio codec I2S WS), PA5–7 (ivmeölçer SPI), PB6/PB9 (codec I2C), PD12–15 (LED'ler) vb. `hardware/` dosyasında rezerve/uyarılı olarak işaretlenmeli. PA2/PA3 (USART2) host bağlantısına ayrılmıştır. |
 | ADC doğruluğu | Discovery'de VREF+ = VDD (~3.0 V, regülatöre bağlı). Mutlak doğruluk için VREFINT ile kalibrasyon gerekebilir (M2'de değerlendirilir). |
-| USB CDC gecikmesi | Komut-yanıt gecikmesi ~1 ms mertebesinde. µs hassasiyetli işler firmware'de koşmalı (K2). |
+| Host bağlantısı hızı | UART 921600 baud ≈ 90 KB/s; en büyük çerçeve (266 B) ≈ 2.9 ms. Komut/yanıt için yeterli, ileride ADC akışı (streaming) için sınır olabilir: o zaman daha yüksek baud (F4'te APB2 üzerindeki USART ile birkaç Mbaud) veya USB build değerlendirilir. µs hassasiyetli işler her durumda firmware'de koşar (K2). F407'de APB1 42 MHz ile 921600 baud'un hatası ≈ %0.9 (tolerans içinde). |
+| Discovery'de host UART bağlantısı | Kart üzerinde USART2'ye bağlı bir USB-seri köprü yok gibi görünüyor (DISC1'deki ST-LINK/V2-A VCP'sinin hedefe bağlı olup olmadığı kart gelince UM1472'den doğrulanacak). Varsayılan çözüm: harici 3.3 V USB-UART çevirici (çevirici TX → PA3, RX → PA2, GND). 5 V TTL çevirici kullanılmamalı. |
 | Sinyal seviyeleri | 0–3.3 V ECU için yetersiz. M8'e kadar yalnız loopback ve 3.3 V uyumlu hedeflerle test. |
 | Protokol evrimi | Başlıkta sürüm alanı var. Host, uyumsuz firmware sürümünü bağlantıda reddeder. |
 
 ## 7. Sıradaki adım
 
-Kart geldiğinde M0 USB echo testi ve M1 `PING` donanım kabulü yapılacak. Kartsız
-sıradaki iş `GET_INFO` komutu ve `hilctl info`.
+Kart geldiğinde UART (PA2/PA3 + 3.3 V USB-UART çevirici) üzerinden M1 `PING` donanım
+kabulü yapılacak. Kartsız sıradaki iş `GET_INFO` komutu ve `hilctl info`.

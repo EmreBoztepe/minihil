@@ -27,6 +27,12 @@ endif()
 # Firmware image
 # ---------------------------------------------------------------------------
 set(MINIHIL_BOARD "stm32f407_disco" CACHE STRING "Target board (directory under boards/)")
+set(MINIHIL_HOST_LINK "uart" CACHE STRING "Host PC link: uart (every board) or usb (boards with USB device)")
+set_property(CACHE MINIHIL_HOST_LINK PROPERTY STRINGS uart usb)
+if(NOT MINIHIL_HOST_LINK MATCHES "^(uart|usb)$")
+  message(FATAL_ERROR "MINIHIL_HOST_LINK must be 'uart' or 'usb', got '${MINIHIL_HOST_LINK}'")
+endif()
+message(STATUS "miniHIL host link: ${MINIHIL_HOST_LINK}")
 set(BOARD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/boards/${MINIHIL_BOARD}")
 set(VENDOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendor")
 set(HAL_DIR "${VENDOR_DIR}/stm32f4xx_hal_driver")
@@ -45,7 +51,9 @@ target_compile_options(fw_common INTERFACE
   $<$<CONFIG:Debug>:-Og -g3>
   $<$<CONFIG:Release>:-O2 -g>)
 target_include_directories(fw_common INTERFACE
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/app"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/protocol"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/util"
   "${BOARD_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/platform/stm32f4"
   "${CMAKE_CURRENT_SOURCE_DIR}/platform/stm32f4/usb")
@@ -59,7 +67,7 @@ target_include_directories(fw_common SYSTEM INTERFACE
 
 # Third-party code: compiled with our MCU settings, but not with -Werror.
 add_library(vendor STATIC
-  # HAL: only the modules needed for clocks, GPIO and USB device.
+  # HAL: only the modules needed for clocks and GPIO (USB device: see below).
   ${HAL_DIR}/Src/stm32f4xx_hal.c
   ${HAL_DIR}/Src/stm32f4xx_hal_cortex.c
   ${HAL_DIR}/Src/stm32f4xx_hal_rcc.c
@@ -71,9 +79,6 @@ add_library(vendor STATIC
   ${HAL_DIR}/Src/stm32f4xx_hal_flash_ex.c
   ${HAL_DIR}/Src/stm32f4xx_hal_dma.c
   ${HAL_DIR}/Src/stm32f4xx_hal_exti.c
-  ${HAL_DIR}/Src/stm32f4xx_hal_pcd.c
-  ${HAL_DIR}/Src/stm32f4xx_hal_pcd_ex.c
-  ${HAL_DIR}/Src/stm32f4xx_ll_usb.c
   # LL: peripherals configured at runtime by the HIL backend (M2+).
   ${HAL_DIR}/Src/stm32f4xx_ll_gpio.c
   ${HAL_DIR}/Src/stm32f4xx_ll_rcc.c
@@ -84,12 +89,18 @@ add_library(vendor STATIC
   ${HAL_DIR}/Src/stm32f4xx_ll_dac.c
   ${HAL_DIR}/Src/stm32f4xx_ll_tim.c
   ${HAL_DIR}/Src/stm32f4xx_ll_spi.c
-  ${HAL_DIR}/Src/stm32f4xx_ll_usart.c
-  # ST USB device stack, CDC class.
-  ${USBLIB_DIR}/Core/Src/usbd_core.c
-  ${USBLIB_DIR}/Core/Src/usbd_ctlreq.c
-  ${USBLIB_DIR}/Core/Src/usbd_ioreq.c
-  ${USBLIB_DIR}/Class/CDC/Src/usbd_cdc.c)
+  ${HAL_DIR}/Src/stm32f4xx_ll_usart.c)
+if(MINIHIL_HOST_LINK STREQUAL "usb")
+  target_sources(vendor PRIVATE
+    ${HAL_DIR}/Src/stm32f4xx_hal_pcd.c
+    ${HAL_DIR}/Src/stm32f4xx_hal_pcd_ex.c
+    ${HAL_DIR}/Src/stm32f4xx_ll_usb.c
+    # ST USB device stack, CDC class.
+    ${USBLIB_DIR}/Core/Src/usbd_core.c
+    ${USBLIB_DIR}/Core/Src/usbd_ctlreq.c
+    ${USBLIB_DIR}/Core/Src/usbd_ioreq.c
+    ${USBLIB_DIR}/Class/CDC/Src/usbd_cdc.c)
+endif()
 target_link_libraries(vendor PUBLIC fw_common)
 target_compile_options(vendor PRIVATE $<$<COMPILE_LANGUAGE:C>:-w>)
 
@@ -104,17 +115,25 @@ target_compile_options(startup PRIVATE $<$<COMPILE_LANGUAGE:C>:-w>)
 add_executable(minihil
   $<TARGET_OBJECTS:startup>
   src/app/main.c
-  src/app/usb_protocol.c
+  src/app/host_link.c
   src/protocol/cobs.c
   src/protocol/crc16.c
   src/protocol/frame.c
   src/protocol/packet.c
-  ${BOARD_DIR}/board.c
-  platform/stm32f4/hil_usb_cdc.c
-  platform/stm32f4/usb/usb_device.c
-  platform/stm32f4/usb/usbd_cdc_if.c
-  platform/stm32f4/usb/usbd_conf.c
-  platform/stm32f4/usb/usbd_desc.c)
+  ${BOARD_DIR}/board.c)
+if(MINIHIL_HOST_LINK STREQUAL "uart")
+  target_sources(minihil PRIVATE
+    src/util/rx_ring.c
+    platform/stm32f4/host_uart.c)
+else()
+  target_sources(minihil PRIVATE
+    platform/stm32f4/host_usb.c
+    platform/stm32f4/hil_usb_cdc.c
+    platform/stm32f4/usb/usb_device.c
+    platform/stm32f4/usb/usbd_cdc_if.c
+    platform/stm32f4/usb/usbd_conf.c
+    platform/stm32f4/usb/usbd_desc.c)
+endif()
 target_link_libraries(minihil PRIVATE vendor fw_common)
 target_compile_options(minihil PRIVATE ${PROJECT_WARNINGS})
 target_link_options(minihil PRIVATE
