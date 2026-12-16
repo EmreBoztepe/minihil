@@ -1,6 +1,6 @@
 # minihil protokolü v1
 
-> Durum: taslak — M1, 3 Aralık 2026
+> Durum: v1 kesinleşti — M1, 16 Aralık 2026
 > Host (PC) ile miniHIL firmware'i arasındaki komut/yanıt kanalının tanımı.
 > Firmware sabitleri: [firmware/src/protocol/protocol.h](../firmware/src/protocol/protocol.h).
 > İkisi birlikte güncellenir.
@@ -77,6 +77,8 @@ Kontrol değeri: `"123456789"` → `0x29B1`.
 | `0x03` | ERROR | kart → host | Hata yanıtı. `msg_type` ve `seq` istekle aynı, payload: hata kodu (u8) |
 | `0x04` | EVENT | kart → host | Rezerve (ileride ADC akışı vb.). v1'de kullanılmaz |
 
+Host tanımadığı bir `kind` değerini taşıyan paketi yok sayar (bölüm 11).
+
 ## 5. İstek/yanıt akışı
 
 - Firmware her geçerli isteğe **tam olarak bir** RESPONSE veya ERROR döner.
@@ -92,7 +94,20 @@ Kontrol değeri: `"123456789"` → `0x29B1`.
   denemede aynı `seq` kullanılır, öncesinde bir `0x00` gönderilir. Beklenen `seq` ve
   `msg_type` ile gelen ilk geçerli yanıt, önceki bir denemeye ait olsa da kabul edilir.
   Beklenmeyen `seq` veya `msg_type` ile gelen yanıtlar atılır.
-- v1'deki tüm komutlar **idempotent**tir. Aynı isteğin iki kez işlenmesi zararsızdır.
+- **Komutlar idempotent tasarlanır (kural).** Yanıt kaybolursa host isteği yeniden gönderir
+  ve firmware komutu ikinci kez çalıştırır. Firmware tekrarı tanımaz, yanıt önbelleği yoktur.
+  Bu yüzden her komut iki kez çalıştığında da aynı sonucu verecek şekilde tasarlanır:
+  - Durum bildiren komutlar zaten idempotenttir: `SET dac1 = 2.5 V` iki kez çalışsa da
+    çıkış 2.5 V'tur.
+  - Olay tetikleyen komutlar (ör. ECU'ya UART baytları gönder, N darbe üret, rampa başlat)
+    host'un verdiği bir işlem numarası (`op_id`) taşır. Firmware son `op_id`'yi saklar.
+    Aynı `op_id` tekrar gelirse işlemi yinelemez, yalnız yanıtı döner. Alanın düzeni
+    komutu tanımlayan milestone'da belirlenir (ilk örnek: M7 `uart` kanalı).
+  - v1'deki komutların hepsi (PING, GET_INFO, RESET_TO_SAFE, HEARTBEAT) idempotenttir.
+- **Payload en fazla 255 bayttır** ve v1'de değişmez. Bundan büyük veriler komut seviyesinde
+  parçalara bölünür: profilin tamamı gibi büyük bir yapılandırma parça parça yüklenip tek bir
+  onay komutuyla (`COMMIT`) atomik uygulanır, kayıtlar (ADC dalga formu, krank senkron yakalama,
+  UART kanalı tamponları) ofset ile parça parça okunur.
 
 ## 6. Hata işleme
 
@@ -222,7 +237,8 @@ Güvenli durumdan çıkış ancak açık bir komutla olur (M2'de kanal komutlar�
 - Host önerisi: `timeout_ms = 1000`, gönderim aralığı ≤ `timeout_ms / 4` (250 ms).
 
 > Host süreci öldürülürse USB bağlantısı açık kalır. UART'ta ise kablo çekilse bile
-> firmware bunu bilemez. Bu durumları yalnız heartbeat zaman aşımı yakalar. M1 kabul kriteri bunu donanımda ölçer.
+> firmware bunu bilemez. Bu durumları yalnız heartbeat zaman aşımı yakalar. M1 kabulünde
+> donanımda doğrulandı (16.12.2026, USB CDC).
 
 ## 10. Sabitler
 
@@ -235,9 +251,18 @@ Güvenli durumdan çıkış ancak açık bir komutla olur (M2'de kanal komutlar�
 - Başlıktaki `version` alanı **uyumsuz** her değişiklikte artar: alan anlamı, payload
   düzeni veya davranış değiştiğinde.
 - Yeni komut eklemek sürüm artırmaz. Eski firmware yeni komuta `UNKNOWN_CMD` döner.
+- **Yanıtlar yalnız sondan büyür.** Bir yanıtın payload'ına yeni alan yalnız mevcut alanların
+  sonuna eklenebilir. Bu sürüm artırmaz. Host, bildiği boydan kısa yanıtı hatalı sayar,
+  uzun yanıtın fazla baytlarını yok sayar. GET_INFO'da yeni alanlar `channel_types`
+  listesinden sonra gelir.
+- **İstekler katıdır.** Firmware, komutun beklediğinden farklı boyda bir isteğe `BAD_LEN`
+  döner. Yeni host eski firmware'e genişletilmiş istek gönderirse bunu açıkça görür.
+- **Yeni paket türleri** (ör. EVENT) sürüm artırmadan eklenebilir. Host tanımadığı `kind`
+  değerini yok sayar.
 - Host bağlanınca GET_INFO ile `protocol_version`'ı kontrol eder ve uyuşmazsa bağlantıyı
   anlaşılır bir mesajla reddeder.
-- v1 kesinleşene kadar (M1 kabulü) bu doküman sürüm artırmadan değişebilir.
+- v1, 16.12.2026'da kesinleşti. Bundan sonra uyumsuz her değişiklik `version`'ı artırır,
+  uyumlu genişletmeler yukarıdaki kurallarla yapılır.
 
 ## 12. Örnekler
 

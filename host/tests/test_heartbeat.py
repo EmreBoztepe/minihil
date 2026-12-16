@@ -27,8 +27,11 @@ class HeartbeatStatusTests(unittest.TestCase):
         self.assertEqual(HeartbeatStatus.parse(STATUS[:4] + b"\x09" + STATUS[5:]).safe_state_name, "0x09")
 
     def test_rejects_wrong_size(self):
-        with self.assertRaisesRegex(ValueError, "has 8 bytes, expected 9"):
+        with self.assertRaisesRegex(ValueError, "has 8 bytes, expected at least 9"):
             HeartbeatStatus.parse(STATUS[:-1])
+
+    def test_ignores_fields_appended_by_newer_firmware(self):
+        self.assertEqual(HeartbeatStatus.parse(STATUS + b"\x11\x22"), HeartbeatStatus.parse(STATUS))
 
 
 class HeartbeatDeviceTests(unittest.TestCase):
@@ -51,7 +54,7 @@ class HeartbeatDeviceTests(unittest.TestCase):
 
     def test_reports_malformed_and_error_responses(self):
         for reply, message in (
-            (status_reply(1, STATUS + b"\x00"), "Malformed HEARTBEAT response"),
+            (status_reply(1, STATUS[:-1]), "Malformed HEARTBEAT response"),
             (Packet(ERROR, HEARTBEAT, 1, b"\x05"), r"device error 0x05 \(INVALID_ARG\)"),
         ):
             with self.subTest(message=message):
@@ -66,10 +69,9 @@ class ResetToSafeTests(unittest.TestCase):
         Device(port).reset_to_safe()
         self.assertEqual(port.writes, [DELIMITER, Packet(REQUEST, RESET_TO_SAFE, 1).encode_frame()])
 
-    def test_rejects_unexpected_payload(self):
+    def test_ignores_fields_appended_by_newer_firmware(self):
         port = FakeSerial((Packet(RESPONSE, RESET_TO_SAFE, 1, b"\x00").encode_frame(),))
-        with self.assertRaisesRegex(DeviceError, "must be empty"):
-            Device(port).reset_to_safe()
+        Device(port).reset_to_safe()
 
 
 class HeartbeatCliTests(unittest.TestCase):

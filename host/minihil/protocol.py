@@ -147,9 +147,11 @@ class DeviceInfo:
         protocol, major, minor, patch, board_id, max_payload = _INFO.unpack_from(payload)
         uid = payload[_INFO.size : _INFO.size + _UID_SIZE]
         count = payload[_INFO_SIZE - 1]
-        if len(payload) != _INFO_SIZE + count:
+        if len(payload) < _INFO_SIZE + count:
             raise ValueError(f"GET_INFO lists {count} channel types but carries {len(payload) - _INFO_SIZE}")
-        return cls(protocol, (major, minor, patch), board_id, max_payload, bytes(uid), tuple(payload[_INFO_SIZE:]))
+        # Fields a newer firmware appends after the list are ignored (PROTOCOL.md section 11).
+        channel_types = tuple(payload[_INFO_SIZE : _INFO_SIZE + count])
+        return cls(protocol, (major, minor, patch), board_id, max_payload, bytes(uid), channel_types)
 
 
 _HEARTBEAT = Struct("<IBHH")
@@ -174,9 +176,10 @@ class HeartbeatStatus:
 
     @classmethod
     def parse(cls, payload: bytes) -> "HeartbeatStatus":
-        if len(payload) != _HEARTBEAT.size:
-            raise ValueError(f"HEARTBEAT response has {len(payload)} bytes, expected {_HEARTBEAT.size}")
-        return cls(*_HEARTBEAT.unpack(payload))
+        if len(payload) < _HEARTBEAT.size:
+            raise ValueError(f"HEARTBEAT response has {len(payload)} bytes, expected at least {_HEARTBEAT.size}")
+        # Fields a newer firmware appends are ignored (PROTOCOL.md section 11).
+        return cls(*_HEARTBEAT.unpack_from(payload))
 
 
 class FrameReceiver:
