@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "clock.h"
 #include "device_info.h"
 
 static const uint16_t s_led_pins[] = {
@@ -102,7 +103,12 @@ void Error_Handler(void)
   }
 }
 
-/* ---- Device identity (GET_INFO) --------------------------------------- */
+/* ---- Time base and device identity ------------------------------------ */
+
+uint32_t Clock_Millis(void)
+{
+  return HAL_GetTick(); /* SysTick, 1 kHz */
+}
 
 uint16_t DeviceInfo_BoardId(void)
 {

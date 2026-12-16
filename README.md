@@ -13,7 +13,7 @@ Mimari, kararlar ve milestone'lar için: [docs/IMPLEMENTATION_PLAN.md](docs/IMPL
 
 ## Durum
 
-**M1: Protokol v1.** Firmware UART (veya isteğe bağlı USB CDC) üzerinden `PING` yanıtı üretiyor. PC tarafında `hilctl ping` var.
+**M1: Protokol v1.** Firmware UART (veya isteğe bağlı USB CDC) üzerinden `PING`, `GET_INFO`, `HEARTBEAT` ve `RESET_TO_SAFE` komutlarını yanıtlıyor, heartbeat watchdog'u ve güvenli durum var. PC tarafında `hilctl ping | info | heartbeat | safe` var. Donanımda henüz denenmedi.
 
 ## Dizin yapısı
 
@@ -77,9 +77,15 @@ python -m pip install ./host
 python -m unittest discover -s host/tests -v
 ```
 
-`hilctl ping COM5` kartın protokol yanıtını doğrular. Varsayılan baud 921600'dür
-(`--baud` ile değiştirilir, firmware'deki `BOARD_HOST_UART_BAUD` ile aynı olmalı). USB CDC
-build'inde baud değeri önemsizdir.
+| Komut | Ne yapar |
+|---|---|
+| `hilctl ping COM5` | Protokol bağlantısını doğrular |
+| `hilctl info COM5` | Kart, firmware ve protokol sürümünü, MCU UID'sini gösterir |
+| `hilctl heartbeat COM5` | Ctrl+C'ye kadar 250 ms'de bir HEARTBEAT gönderir, çalışma süresini, güvenli durumu ve hat hatalarını yazar. Durunca kart `--timeout-ms` (varsayılan 1000) sonra güvenli duruma geçer. `--timeout-ms 0` watchdog'u kapatıp yalnız durum okur |
+| `hilctl safe COM5` | Tüm çıkışları hemen güvenli duruma alır (`RESET_TO_SAFE`) |
+
+Varsayılan baud 921600'dür (`--baud` ile değiştirilir, firmware'deki `BOARD_HOST_UART_BAUD`
+ile aynı olmalı). USB CDC build'inde baud değeri önemsizdir.
 
 ## Donanımda doğrulama (UART)
 
@@ -100,8 +106,17 @@ python -m serial.tools.list_ports
 hilctl ping COM5
 ```
 
-`PING OK (2 bytes)` görülmeli. Yeşil LED firmware'in çalıştığını gösterir, mavi LED
-yanıtlanan her istekte durum değiştirir. Kırmızı LED, host bağlantısında bir DMA/USB
-hatası olduğunu veya firmware'in fatal hataya düştüğünü gösterir.
+`PING OK (2 bytes)` görülmeli.
+
+| LED | Anlamı |
+|---|---|
+| Yeşil (LD4) | Firmware çalışıyor (yanıp söner) |
+| Mavi (LD6) | Yanıtlanan her istekte durum değiştirir |
+| Turuncu (LD3) | Çıkışlar güvenli durumda. Açılışta yanar; M2'deki kanal komutlarıyla söner |
+| Kırmızı (LD5) | Host bağlantısında DMA/USB hatası veya firmware fatal hataya düştü |
+
+Heartbeat zaman aşımını denemek için `hilctl heartbeat COM5` çalıştır, süreci Ctrl+C ile
+durdur ya da öldür, sonra `hilctl heartbeat COM5 --timeout-ms 0 --count 1` ile durumu oku:
+`safe_state HEARTBEAT_TIMEOUT` görülmeli.
 
 USB CDC build'i (`f407-usb-debug`) ile PC **CN5**'e (USB OTG FS, micro-USB) bağlanır.

@@ -109,7 +109,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 <header class="band">
  <div class="wrap">
   <h1>miniHIL mimari durumu</h1>
-  <p class="lead">Protokol v1'in ilk dilimi kodda hazır: <code>PING</code>, UART (DMA) sürücüsüyle birlikte derleniyor ve protokol yolu unit testlerden geçiyor, ama donanımda henüz denenmedi. <code>GET_INFO</code> ve <code>hilctl info</code> da eklendi. Sırada M1'in kalanı var: <code>HEARTBEAT</code>, <code>RESET_TO_SAFE</code> ve güvenli durum; kart gelince de UART üzerinden donanım kabulü.</p>
+  <p class="lead">Protokol v1'in ilk dilimi kodda hazır: <code>PING</code>, UART (DMA) sürücüsüyle birlikte derleniyor ve protokol yolu unit testlerden geçiyor, ama donanımda henüz denenmedi. M1'in kartsız yapılabilen kodu tamam: <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum da eklendi. Sırada kart gelince UART üzerinden donanım kabulü, kartsız tarafta M2'nin kanal modeli var.</p>
   <div class="figs" id="figs"></div>
   <nav class="scroll"><a href="#mimari">Mimari</a><a href="#milestone">Milestone'lar</a><a href="#sozlesme">Sözleşmeler</a><a href="#katman">Yapılandırma</a><a href="#karar">Kararlar</a></nav>
  </div>
@@ -173,7 +173,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 </section>
 
 <footer class="band">
- <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.2 ve kod, son güncelleme: GET_INFO eklendi, 16 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
+ <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.2 ve kod, son güncelleme: HEARTBEAT ve güvenli durum eklendi, 16 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
 </footer>
 
 <script>
@@ -191,6 +191,7 @@ const M=[
  {id:'cli',x:140,y:56,w:112,h:54,n:'CLI',s:'hilctl',side:'Host',items:[
   ['ok','hilctl ping (--baud, varsayılan 921600)'],
   ['ok','hilctl info: kart, firmware, protokol sürümü, UID'],
+  ['ok','hilctl heartbeat, hilctl safe'],
   ['plan','hilctl configure | set | read','M2'],
   ['plan','minihil apply <profil>','M4'],
   ['plan','minihil run <test klasörü>','M5'],
@@ -209,7 +210,8 @@ const M=[
   ['ok','ping()'],
   ['ok','seq eşleme, 100 ms zaman aşımı, 3 yeniden deneme'],
   ['ok','get_info(), protokol sürümü uyuşmazsa reddeder'],
-  ['plan','heartbeat (arka planda), reset_to_safe','M1'],
+  ['ok','heartbeat(), reset_to_safe()'],
+  ['plan','Arka planda heartbeat gönderen yardımcı','M5'],
   ['plan','configure, set, read, get_config','M2'],
   ['plan','Device(link): transport seçimi','K12']],f:'host/minihil/device.py'},
  {id:'hproto',x:16,y:376,w:236,h:54,n:'protocol',s:'Packet · COBS · CRC-16',side:'Host',items:[
@@ -219,15 +221,16 @@ const M=[
   ['chg','SerialLink: pyserial + COBS (bugün device.py içinde)','K12'],
   ['plan','CanIsoTpLink: python-can + can-isotp','K12']],f:'host/minihil/device.py'},
  {id:'core',x:360,y:56,w:484,h:54,n:'core',s:'ana döngü · heartbeat · güvenli durum',side:'Firmware',items:[
-  ['ok','Ana döngü ve durum LED\'leri'],
-  ['plan','Heartbeat watchdog → güvenli durum (K9)','M1'],
-  ['plan','Güvenli durum yöneticisi: açılış, kopma, RESET_TO_SAFE','M1–M2'],
+  ['ok','Ana döngü ve durum LED\'leri (turuncu: güvenli durum)'],
+  ['ok','Heartbeat watchdog → güvenli durum (K9)'],
+  ['ok','Güvenli durum nedeni: açılış, zaman aşımı, RESET_TO_SAFE, USB kopması'],
+  ['plan','Güvenli durumda çıkışları pasife alma (kanal yöneticisiyle)','M2'],
   ['plan','µs zaman sayacı, zaman damgası','M2']],f:'firmware/src/app/main.c'},
  {id:'hostlink',x:360,y:136,w:220,h:54,n:'host_link',s:'Dispatch · komutlar',side:'Firmware',items:[
   ['ok','Dispatch: sürüm, tür, uzunluk kontrolü, hata yanıtları'],
   ['ok','PING, GET_INFO (komut işleme commands.c\'de)'],
   ['ok','Oturum değişince yarım çerçeveyi ve eski yanıtı atma'],
-  ['plan','RESET_TO_SAFE, HEARTBEAT','M1'],
+  ['ok','RESET_TO_SAFE, HEARTBEAT, hat hata sayaçları'],
   ['plan','CONFIGURE, SET, READ, GET_CONFIG','M2'],
   ['chg','Yalnız paketlerle çalışma (COBS StreamLink\'e taşınır)','K12']],f:'firmware/src/app/host_link.c'},
  {id:'fproto',x:360,y:243,w:220,h:54,n:'protocol',s:'cobs · crc16 · frame · packet',side:'Firmware',items:[
@@ -316,7 +319,7 @@ const STEPS=[
  {m:['hal','backend'],s:'plan',ms:'M2',t:'hil_backend.h → backend/stm32f4: LL ile DAC kodu yazılır, PA4 = 1.85 V'},
  {m:['ecu'],s:'',t:'ECU: sıcaklık girişinde 1.85 V görür, motoru 90 °C sanar'},
  {m:['hostlink','fproto','plink','transport','hlink','hproto','device'],s:'ok',back:1,t:'RESPONSE aynı yoldan döner. Host seq ile eşler, 100 ms içinde gelmezse yeniden dener'},
- {m:['core','hostlink','channels'],s:'plan',ms:'M1',hb:1,t:'Arka planda: host en geç 250 ms\'de bir HEARTBEAT gönderir. 1000 ms gelmezse core güvenli duruma geçer: DAC 0 V, PWM durur, GPIO high-Z'}
+ {m:['core','hostlink','channels'],s:'ok',hb:1,t:'Arka planda: host en geç 250 ms\'de bir HEARTBEAT gönderir. 1000 ms gelmezse core güvenli duruma geçer ve turuncu LED yanar. Çıkışları kapatma (DAC 0 V, PWM dur, GPIO high-Z) kanal yöneticisiyle M2\'de bağlanır'}
 ];
 
 /* Milestones from the plan: work items and acceptance criteria. */
@@ -333,13 +336,14 @@ const MS=[
   ['plan','PROTOCOL.md taslağı: gözden geçirme bekliyor'],
   ['ok','Host bağlantısı soyutlaması (K11): host_transport.h, host_link, UART (DMA), USB adaptörü'],
   ['ok','Firmware: cobs, crc16, frame, packet, komut yönlendirme, PING, GET_INFO'],
-  ['plan','Firmware: RESET_TO_SAFE, HEARTBEAT'],
-  ['ok','Host: minihil.device, hilctl ping ve hilctl info'],
-  ['plan','Heartbeat zaman aşımı → güvenli durum (K9)'],
+  ['ok','Firmware: RESET_TO_SAFE, HEARTBEAT, hata sayaçları'],
+  ['ok','Host: minihil.device, hilctl ping, info, heartbeat, safe'],
+  ['ok','Heartbeat zaman aşımı → güvenli durum (K9)'],
   ['ok','[U] COBS/CRC vektörleri, bozuk çerçeve sonrası resync'],
   ['ok','[U] PING vektörü, 255 bayt payload, USB meşgul, yeniden bağlanma'],
   ['ok','[U] rx_ring, USB adaptöründe oturum ve hata bildirimi'],
   ['ok','[U] GET_INFO düzeni, uçtan uca çerçeve, sürüm uyuşmazlığı reddi'],
+  ['ok','[U] Watchdog, RESET_TO_SAFE, sayaçlar, USB kopunca güvenli durum'],
   ['ok','[B] f407-debug, f407-release, f407-usb-debug uyarısız'],
   ['plan','[H] UART üzerinden hilctl ping (3.3 V USB-UART, PA2/PA3)'],
   ['plan','[H] 10.000 PING: kayıp 0, ortalama ve p99 gecikme'],

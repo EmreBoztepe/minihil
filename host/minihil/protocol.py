@@ -10,6 +10,12 @@ RESPONSE = 0x02
 ERROR = 0x03
 PING = 0x01
 GET_INFO = 0x02
+RESET_TO_SAFE = 0x03
+HEARTBEAT = 0x04
+
+# HEARTBEAT timeout_ms: 0 switches the watchdog off, otherwise this range.
+HEARTBEAT_MIN_TIMEOUT_MS = 100
+HEARTBEAT_MAX_TIMEOUT_MS = 10000
 DELIMITER = b"\x00"
 MAX_PAYLOAD = 255
 MAX_ENCODED = 265
@@ -23,6 +29,15 @@ ERROR_NAMES = {
     0x05: "INVALID_ARG",
     0x06: "BUSY",
     0x07: "INTERNAL",
+}
+
+# safe_state values, docs/PROTOCOL.md section 9.
+SAFE_STATE_NAMES = {
+    0x00: "NONE",
+    0x01: "POWER_ON",
+    0x02: "HEARTBEAT_TIMEOUT",
+    0x03: "HOST_REQUEST",
+    0x04: "LINK_DISCONNECT",
 }
 
 # board_id values, docs/PROTOCOL.md section 10.
@@ -135,6 +150,33 @@ class DeviceInfo:
         if len(payload) != _INFO_SIZE + count:
             raise ValueError(f"GET_INFO lists {count} channel types but carries {len(payload) - _INFO_SIZE}")
         return cls(protocol, (major, minor, patch), board_id, max_payload, bytes(uid), tuple(payload[_INFO_SIZE:]))
+
+
+_HEARTBEAT = Struct("<IBHH")
+
+
+@dataclass(frozen=True)
+class HeartbeatStatus:
+    """HEARTBEAT response, docs/PROTOCOL.md section 8.4."""
+
+    uptime_ms: int
+    safe_state: int
+    rx_crc_errors: int
+    rx_frame_errors: int
+
+    @property
+    def is_safe(self) -> bool:
+        return self.safe_state != 0
+
+    @property
+    def safe_state_name(self) -> str:
+        return SAFE_STATE_NAMES.get(self.safe_state, f"0x{self.safe_state:02X}")
+
+    @classmethod
+    def parse(cls, payload: bytes) -> "HeartbeatStatus":
+        if len(payload) != _HEARTBEAT.size:
+            raise ValueError(f"HEARTBEAT response has {len(payload)} bytes, expected {_HEARTBEAT.size}")
+        return cls(*_HEARTBEAT.unpack(payload))
 
 
 class FrameReceiver:

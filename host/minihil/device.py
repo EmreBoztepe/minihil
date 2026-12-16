@@ -1,15 +1,17 @@
 """Synchronous miniHIL requests over an open serial port."""
 
+from struct import pack
 from time import monotonic
 
 from serial import Serial
 
-from .protocol import DELIMITER, ERROR, ERROR_NAMES, GET_INFO, MAX_ENCODED, PING, REQUEST, RESPONSE, VERSION
-from .protocol import DeviceInfo, FrameReceiver, Packet
+from .protocol import DELIMITER, ERROR, ERROR_NAMES, GET_INFO, HEARTBEAT, MAX_ENCODED, PING, REQUEST
+from .protocol import HEARTBEAT_MAX_TIMEOUT_MS, HEARTBEAT_MIN_TIMEOUT_MS, RESET_TO_SAFE, RESPONSE, VERSION
+from .protocol import DeviceInfo, FrameReceiver, HeartbeatStatus, Packet
 
 _RESPONSE_TIMEOUT = 0.100
 _RETRIES = 3
-_COMMAND_NAMES = {PING: "PING", GET_INFO: "GET_INFO"}
+_COMMAND_NAMES = {PING: "PING", GET_INFO: "GET_INFO", RESET_TO_SAFE: "RESET_TO_SAFE", HEARTBEAT: "HEARTBEAT"}
 
 
 class DeviceError(RuntimeError):
@@ -42,6 +44,26 @@ class Device:
                 f"Device speaks protocol v{info.protocol_version}, this host supports v{VERSION}"
             )
         return info
+
+    def heartbeat(self, timeout_ms: int = 1000) -> HeartbeatStatus:
+        """Feed the device watchdog and read its status.
+
+        The device makes its outputs safe if no HEARTBEAT follows within timeout_ms.
+        timeout_ms 0 switches the watchdog off. Send at least every timeout_ms / 4.
+        """
+        if timeout_ms != 0 and not HEARTBEAT_MIN_TIMEOUT_MS <= timeout_ms <= HEARTBEAT_MAX_TIMEOUT_MS:
+            raise ValueError(
+                f"timeout_ms must be 0 or {HEARTBEAT_MIN_TIMEOUT_MS}..{HEARTBEAT_MAX_TIMEOUT_MS}, got {timeout_ms}"
+            )
+        try:
+            return HeartbeatStatus.parse(self._request(HEARTBEAT, pack("<H", timeout_ms)))
+        except ValueError as error:
+            raise DeviceError(f"Malformed HEARTBEAT response: {error}") from None
+
+    def reset_to_safe(self) -> None:
+        """Make every device output passive now. The watchdog keeps its state."""
+        if self._request(RESET_TO_SAFE):
+            raise DeviceError("RESET_TO_SAFE response must be empty")
 
     def _request(self, msg_type: int, payload: bytes = b"") -> bytes:
         """Send one request with retries and return the response payload."""

@@ -214,6 +214,11 @@ Güvenli durumdan çıkış ancak açık bir komutla olur (M2'de kanal komutlar�
 - Süre dolunca güvenli duruma geçilir (`HEARTBEAT_TIMEOUT`) ve watchdog kapanır. Host
   devam etmek için yeniden HEARTBEAT göndermelidir.
 - Transport bağlantının düştüğünü bildirirse (USB CDC) güvenli duruma geçilir (`LINK_DISCONNECT`) ve watchdog kapanır.
+  USB'de bu, USB yapılandırması düştüğü anda olur; sonraki bağlantı kendisi bir kopma sayılmaz.
+- Zaten güvenli durumdayken yeni bir neden oluşursa (ör. açılıştan sonra heartbeat zaman
+  aşımı), çıkışlar yine pasife alınır ve `safe_state` en son nedeni gösterir.
+- Firmware süreyi `(şimdi − son HEARTBEAT) ≥ timeout_ms` ile ölçer; ms sayacının 49 günde
+  bir başa dönmesi sonucu etkilemez.
 - Host önerisi: `timeout_ms = 1000`, gönderim aralığı ≤ `timeout_ms / 4` (250 ms).
 
 > Host süreci öldürülürse USB bağlantısı açık kalır. UART'ta ise kablo çekilse bile

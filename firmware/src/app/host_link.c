@@ -2,8 +2,12 @@
 
 #include "commands.h"
 #include "frame.h"
+#include "heartbeat.h"
 #include "host_transport.h"
+#include "link_stats.h"
 #include "packet.h"
+#include "protocol.h"
+#include "safe_state.h"
 
 /* Received bytes are framed in chunks of this size per main-loop pass. */
 #define HOST_LINK_RX_CHUNK 64U
@@ -25,8 +29,14 @@ static size_t Dispatch(const uint8_t *packet, size_t length, uint8_t *reply)
   PacketHeader header;
   const uint8_t *payload = NULL;
   const Packet_Status status = Packet_Parse(packet, length, &header, &payload);
-  if ((status == PACKET_TOO_SHORT) || (status == PACKET_BAD_CRC))
+  if (status == PACKET_TOO_SHORT)
   {
+    LinkStats_CountFrameError();
+    return 0U;
+  }
+  if (status == PACKET_BAD_CRC)
+  {
+    LinkStats_CountCrcError();
     return 0U;
   }
 
@@ -86,10 +96,17 @@ void HostLink_Init(void)
 
 void HostLink_Process(void)
 {
-  /* A new session discards partial frames and replies meant for the old one. */
+  /* A new session discards partial frames and replies meant for the old one.
+   * Losing a live session (USB unplugged, host suspend) also makes the outputs
+   * safe and switches the watchdog off; UART never changes session. */
   const uint32_t session = HostTransport_Session();
   if (session != s_session)
   {
+    if (s_session != HOST_TRANSPORT_NO_SESSION)
+    {
+      Heartbeat_Disarm();
+      SafeState_Enter(PROTOCOL_SAFE_LINK_DISCONNECT);
+    }
     ResetSession(session);
   }
 
@@ -110,7 +127,12 @@ void HostLink_Process(void)
   {
     size_t packet_length = 0U;
     const uint8_t byte = s_rx[s_rx_offset++];
-    if (FrameRx_PushByte(&s_frame_rx, byte, s_packet, sizeof(s_packet), &packet_length) == FRAME_RX_COMPLETE)
+    const FrameRx_Status frame = FrameRx_PushByte(&s_frame_rx, byte, s_packet, sizeof(s_packet), &packet_length);
+    if ((frame == FRAME_RX_OVERFLOW) || (frame == FRAME_RX_DECODE_ERROR))
+    {
+      LinkStats_CountFrameError();
+    }
+    else if (frame == FRAME_RX_COMPLETE)
     {
       s_reply_length = Dispatch(s_packet, packet_length, s_reply);
       s_reply_offset = 0U;

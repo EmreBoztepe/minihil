@@ -2,23 +2,15 @@
 
 import argparse
 import sys
+from time import sleep
 
 import serial
 
 from .device import Device, DeviceError
-from .protocol import DeviceInfo
+from .protocol import DeviceInfo, HeartbeatStatus
 
 # Must match BOARD_HOST_UART_BAUD in the firmware's board.h. A USB CDC link ignores it.
 DEFAULT_BAUDRATE = 921600
-
-
-def _ping(device: Device) -> str:
-    reply = device.ping(b"hi")
-    return f"PING OK ({len(reply)} bytes)"
-
-
-def _info(device: Device) -> str:
-    return format_info(device.get_info())
 
 
 def format_info(info: DeviceInfo) -> str:
@@ -34,6 +26,40 @@ def format_info(info: DeviceInfo) -> str:
     ))
 
 
+def format_status(status: HeartbeatStatus) -> str:
+    return (
+        f"uptime {status.uptime_ms / 1000:10.3f} s  safe_state {status.safe_state_name:<17}"
+        f"  crc_errors {status.rx_crc_errors}  frame_errors {status.rx_frame_errors}"
+    )
+
+
+def _ping(device: Device, args: argparse.Namespace) -> None:
+    reply = device.ping(b"hi")
+    print(f"PING OK ({len(reply)} bytes)")
+
+
+def _info(device: Device, args: argparse.Namespace) -> None:
+    print(format_info(device.get_info()))
+
+
+def _heartbeat(device: Device, args: argparse.Namespace) -> None:
+    sent = 0
+    try:
+        while args.count is None or sent < args.count:
+            if sent:
+                sleep(args.period)
+            print(format_status(device.heartbeat(args.timeout_ms)), flush=True)
+            sent += 1
+    except KeyboardInterrupt:
+        if args.timeout_ms:
+            print(f"Stopped. The device enters the safe state {args.timeout_ms} ms after the last heartbeat.")
+
+
+def _safe(device: Device, args: argparse.Namespace) -> None:
+    device.reset_to_safe()
+    print("Outputs are in the safe state (HOST_REQUEST)")
+
+
 def main(argv: list[str] | None = None) -> int:
     link = argparse.ArgumentParser(add_help=False)
     link.add_argument("port", help="Serial port of the board's host link, for example COM5")
@@ -44,16 +70,25 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(required=True)
     commands.add_parser("ping", parents=[link], help="Verify the protocol link to a device").set_defaults(run=_ping)
     commands.add_parser("info", parents=[link], help="Show board, firmware and protocol version").set_defaults(run=_info)
+    beat = commands.add_parser(
+        "heartbeat", parents=[link], help="Keep the device watchdog fed and print its status",
+        description="Send HEARTBEAT until Ctrl+C (or --count) and print uptime, safe state and link errors. "
+                    "Once it stops, the device enters the safe state after --timeout-ms.")
+    beat.add_argument("--timeout-ms", type=int, default=1000,
+                      help="Watchdog timeout: 0 (off, status only) or 100..10000 (default 1000)")
+    beat.add_argument("--period", type=float, default=0.25, help="Seconds between heartbeats (default 0.25)")
+    beat.add_argument("--count", type=int, help="Stop after this many heartbeats")
+    beat.set_defaults(run=_heartbeat)
+    commands.add_parser("safe", parents=[link], help="Make all device outputs safe now (RESET_TO_SAFE)").set_defaults(
+        run=_safe)
     args = parser.parse_args(argv)
 
     try:
         with serial.Serial(args.port, args.baud, write_timeout=1.0) as port:
-            output = args.run(Device(port))
-    except (DeviceError, OSError) as error:
+            args.run(Device(port), args)
+    except (DeviceError, OSError, ValueError) as error:
         print(f"hilctl: {error}", file=sys.stderr)
         return 1
-
-    print(output)
     return 0
 
 
