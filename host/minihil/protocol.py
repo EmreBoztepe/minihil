@@ -9,9 +9,24 @@ REQUEST = 0x01
 RESPONSE = 0x02
 ERROR = 0x03
 PING = 0x01
+GET_INFO = 0x02
 DELIMITER = b"\x00"
 MAX_PAYLOAD = 255
 MAX_ENCODED = 265
+
+# Error codes, docs/PROTOCOL.md section 7.
+ERROR_NAMES = {
+    0x01: "BAD_VERSION",
+    0x02: "BAD_KIND",
+    0x03: "UNKNOWN_CMD",
+    0x04: "BAD_LEN",
+    0x05: "INVALID_ARG",
+    0x06: "BUSY",
+    0x07: "INTERNAL",
+}
+
+# board_id values, docs/PROTOCOL.md section 10.
+BOARD_NAMES = {0x0001: "stm32f407_disco"}
 
 _HEADER = Struct("<BBBHB")
 _CRC = Struct("<H")
@@ -88,6 +103,38 @@ class Packet:
         if length != len(payload):
             raise ValueError("Invalid payload length")
         return cls(kind, msg_type, seq, payload, version)
+
+
+_INFO = Struct("<BBBBHB")
+_UID_SIZE = 12
+_INFO_SIZE = _INFO.size + _UID_SIZE + 1
+
+
+@dataclass(frozen=True)
+class DeviceInfo:
+    """GET_INFO response, docs/PROTOCOL.md section 8.2."""
+
+    protocol_version: int
+    firmware_version: tuple[int, int, int]
+    board_id: int
+    max_payload: int
+    uid: bytes
+    channel_types: tuple[int, ...]
+
+    @property
+    def board_name(self) -> str | None:
+        return BOARD_NAMES.get(self.board_id)
+
+    @classmethod
+    def parse(cls, payload: bytes) -> "DeviceInfo":
+        if len(payload) < _INFO_SIZE:
+            raise ValueError(f"GET_INFO response has {len(payload)} bytes, expected at least {_INFO_SIZE}")
+        protocol, major, minor, patch, board_id, max_payload = _INFO.unpack_from(payload)
+        uid = payload[_INFO.size : _INFO.size + _UID_SIZE]
+        count = payload[_INFO_SIZE - 1]
+        if len(payload) != _INFO_SIZE + count:
+            raise ValueError(f"GET_INFO lists {count} channel types but carries {len(payload) - _INFO_SIZE}")
+        return cls(protocol, (major, minor, patch), board_id, max_payload, bytes(uid), tuple(payload[_INFO_SIZE:]))
 
 
 class FrameReceiver:

@@ -4,11 +4,12 @@ from time import monotonic
 
 from serial import Serial
 
-from .protocol import DELIMITER, ERROR, MAX_ENCODED, PING, REQUEST, RESPONSE, VERSION
-from .protocol import FrameReceiver, Packet
+from .protocol import DELIMITER, ERROR, ERROR_NAMES, GET_INFO, MAX_ENCODED, PING, REQUEST, RESPONSE, VERSION
+from .protocol import DeviceInfo, FrameReceiver, Packet
 
 _RESPONSE_TIMEOUT = 0.100
 _RETRIES = 3
+_COMMAND_NAMES = {PING: "PING", GET_INFO: "GET_INFO"}
 
 
 class DeviceError(RuntimeError):
@@ -25,8 +26,28 @@ class Device:
         self._write(DELIMITER)
 
     def ping(self, payload: bytes = b"") -> bytes:
+        reply = self._request(PING, payload)
+        if reply != payload:
+            raise DeviceError("PING response payload does not match the request")
+        return reply
+
+    def get_info(self) -> DeviceInfo:
+        """Read the device identity and reject a firmware speaking another protocol version."""
+        try:
+            info = DeviceInfo.parse(self._request(GET_INFO))
+        except ValueError as error:
+            raise DeviceError(f"Malformed GET_INFO response: {error}") from None
+        if info.protocol_version != VERSION:
+            raise DeviceError(
+                f"Device speaks protocol v{info.protocol_version}, this host supports v{VERSION}"
+            )
+        return info
+
+    def _request(self, msg_type: int, payload: bytes = b"") -> bytes:
+        """Send one request with retries and return the response payload."""
+        name = _COMMAND_NAMES.get(msg_type, f"0x{msg_type:02X}")
         seq = self._next_seq
-        request = Packet(REQUEST, PING, seq, payload).encode_frame()
+        request = Packet(REQUEST, msg_type, seq, payload).encode_frame()
         self._next_seq = (seq + 1) & 0xFFFF
 
         previous_timeout = self._port.timeout
@@ -35,11 +56,11 @@ class Device:
                 if attempt:
                     self._write(DELIMITER)
                 self._write(request)
-                reply = self._wait_for_ping(seq)
+                reply = self._wait_for(seq, msg_type)
                 if reply is not None:
                     break
             else:
-                raise TimeoutError(f"PING timed out after {_RETRIES + 1} attempts")
+                raise TimeoutError(f"{name} timed out after {_RETRIES + 1} attempts")
         finally:
             if self._port.timeout != previous_timeout:
                 self._port.timeout = previous_timeout
@@ -48,13 +69,12 @@ class Device:
             raise DeviceError(f"Unsupported protocol version {reply.version}")
         if reply.kind == ERROR:
             if len(reply.payload) != 1:
-                raise DeviceError("Malformed PING error response")
-            raise DeviceError(f"PING failed with device error 0x{reply.payload[0]:02X}")
-        if reply.payload != payload:
-            raise DeviceError("PING response payload does not match the request")
+                raise DeviceError(f"Malformed {name} error response")
+            code = reply.payload[0]
+            raise DeviceError(f"{name} failed with device error 0x{code:02X} ({ERROR_NAMES.get(code, 'unknown')})")
         return reply.payload
 
-    def _wait_for_ping(self, seq: int) -> Packet | None:
+    def _wait_for(self, seq: int, msg_type: int) -> Packet | None:
         deadline = monotonic() + _RESPONSE_TIMEOUT
         while (remaining := deadline - monotonic()) > 0:
             size = min(self._port.in_waiting, MAX_ENCODED + 1)
@@ -63,7 +83,7 @@ class Device:
                 self._port.timeout = remaining
                 size = 1
             for reply in self._receiver.feed(self._port.read(size)):
-                if reply.seq == seq and reply.msg_type == PING and reply.kind in (RESPONSE, ERROR):
+                if reply.seq == seq and reply.msg_type == msg_type and reply.kind in (RESPONSE, ERROR):
                     return reply
         return None
 

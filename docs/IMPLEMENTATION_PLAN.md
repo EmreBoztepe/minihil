@@ -158,15 +158,16 @@ Amaç: Host ile firmware arasında güvenilir, sürümlü komut/yanıt kanalı.
 
 - [ ] [Protokol v1 taslağı](PROTOCOL.md): COBS + CRC-16/CCITT çerçeveleme, başlık (sürüm, paket türü, komut tipi, seq, uzunluk) ve hata kodları. Taslak 03.12.2026'da yazıldı, gözden geçirme bekliyor.
 - [x] Host bağlantısı soyutlaması (K11): `host_transport.h`, transport'tan bağımsız `host_link` (komut yönlendirme), UART transport'u (USART2 + DMA, kesmesiz) ve USB CDC adaptörü. Varsayılan build UART (16.12.2026)
-- [ ] Firmware: `cobs`, `crc16`, `frame`, `packet`, komut yönlendirmesi ve `PING` eklendi. `GET_INFO` (fw sürümü, board id, protokol sürümü, desteklenen kanal tipleri), `RESET_TO_SAFE` ve `HEARTBEAT` bekliyor.
-- [ ] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme) ve `hilctl ping` eklendi. `hilctl info` bekliyor.
+- [ ] Firmware: `cobs`, `crc16`, `frame`, `packet`, komut yönlendirmesi, `PING` ve `GET_INFO` (fw sürümü, board id, protokol sürümü, MCU UID, kanal tipleri; komut işleme `commands.c`'de, kart kimliği `device_info.h` ile boards katmanından, 16.12.2026) eklendi. `RESET_TO_SAFE` ve `HEARTBEAT` bekliyor.
+- [x] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme, protokol sürümü kontrolü), `hilctl ping` ve `hilctl info` (16.12.2026)
 - [ ] Heartbeat zaman aşımı → güvenli durum (K9)
 
 Kabul:
 - [x] [U] COBS/CRC için bilinen vektörler. Bozuk/eksik/aşırı uzun çerçeve sonrası resync (03.12.2026: `test_cobs`, `test_crc16`, `test_frame_packet`)
 - [x] [U] `PING` yanıtı bilinen vektörle eşleşir. 255 bayt payload, USB TX meşgul durumu, hatalı paket ve yeniden bağlanma `test_hil_usb_cdc` ile doğrulandı.
 - [x] [U] UART RX halka tamponu (`rx_ring`): kısmi okuma, sarmalama (wrap), DMA sayacı sınır durumu `test_rx_ring` ile. USB adaptöründe oturum değişimi ve hata bildirimi `test_hil_usb_cdc` ile (16.12.2026)
-- [x] [B] `f407-debug`, `f407-release` (UART) ve `f407-usb-debug` uyarısız derlenir (16.12.2026: UART Debug Flash 7.9 KB / RAM 3.9 KB)
+- [x] [U] `GET_INFO` yanıt düzeni, istekte payload → `BAD_LEN`, `host_link` üzerinden uçtan uca çerçeve (`test_commands`, `test_hil_usb_cdc`). Host: PROTOCOL.md örnek dizileri, bozuk yanıt ve farklı protokol sürümü reddi (`test_get_info`) (16.12.2026)
+- [x] [B] `f407-debug`, `f407-release` (UART) ve `f407-usb-debug` uyarısız derlenir (16.12.2026: UART Debug Flash 8.1 KB / RAM 4.2 KB)
 - [ ] [H] UART üzerinden `hilctl ping` PASS (3.3 V USB-UART çevirici, PA2/PA3, 921600 baud)
 - [ ] [H] 10.000 `PING`: kayıp 0, gecikme istatistiği (ortalama/p99) raporlanır
 - [ ] [H] Host süreci öldürülünce firmware heartbeat süresi içinde güvenli duruma geçer
@@ -286,5 +287,6 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 
 ## 7. Sıradaki adım
 
-Kart geldiğinde UART (PA2/PA3 + 3.3 V USB-UART çevirici) üzerinden M1 `PING` donanım
-kabulü yapılacak. Kartsız sıradaki iş `GET_INFO` komutu ve `hilctl info`.
+Kart geldiğinde UART (PA2/PA3 + 3.3 V USB-UART çevirici) üzerinden M1 `PING` ve
+`hilctl info` donanım kabulü yapılacak. Kartsız sıradaki iş `HEARTBEAT` (watchdog → güvenli
+durum) ve `RESET_TO_SAFE`.

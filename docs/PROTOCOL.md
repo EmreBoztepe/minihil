@@ -155,11 +155,14 @@ Cihaz kimliği. Host bağlanınca ilk bunu sorar ve protokol sürümünü doğru
 | 3 | `fw_patch` | u8 | |
 | 4 | `board_id` | u16 | Kart kimliği (bölüm 10) |
 | 6 | `max_payload` | u8 | Firmware'in kabul ettiği en büyük payload (v1: 255) |
-| 7 | `uid` | 12 bayt | MCU'nun benzersiz kimliği (STM32 UID). İzlenebilirlik için |
+| 7 | `uid` | 12 bayt | MCU'nun benzersiz kimliği (STM32 UID), MCU belleğindeki bayt sırasıyla (F4: `UID_BASE` = `0x1FFF7A10`'dan itibaren). İzlenebilirlik için |
 | 19 | `channel_type_count` | u8 | N: desteklenen kanal tipi sayısı (M1: 0) |
 | 20 | `channel_types` | N × u8 | Kanal tipi kodları (M2'de tanımlanır) |
 
 Toplam: 20 + N bayt.
+
+- İstekte payload varsa: ERROR `BAD_LEN`.
+- Host, `protocol_version` kendi sürümünden farklıysa bağlantıyı reddeder (bölüm 11).
 
 ### 8.3 RESET_TO_SAFE (`0x03`)
 
@@ -260,6 +263,21 @@ paket  : 01 02 01 01 00 02 68 69 93 e8
 ```
 paket  : 01 03 7f 02 00 01 03 0a 11
 çerçeve: 05 01 03 7f 02 05 01 03 0a 11 00
+```
+
+**GET_INFO isteği**, `seq = 3`:
+
+```
+paket  : 01 01 02 03 00 00 d9 55
+çerçeve: 05 01 01 02 03 01 03 d9 55 00
+```
+
+**GET_INFO yanıtı**: firmware 0.1.0, `board_id = 0x0001`, `max_payload = 255`, örnek
+UID `10 11 … 1b`, kanal tipi yok:
+
+```
+paket  : 01 02 02 03 00 14 01 00 01 00 01 00 ff 10 11 12 13 14 15 16 17 18 19 1a 1b 00 52 57
+çerçeve: 05 01 02 02 03 03 14 01 02 01 02 01 0e ff 10 11 12 13 14 15 16 17 18 19 1a 1b 03 52 57 00
 ```
 
 **HEARTBEAT isteği**, `seq = 0x0102`, `timeout_ms = 1000`:

@@ -45,6 +45,9 @@ add_library(fw_common INTERFACE)
 target_compile_definitions(fw_common INTERFACE
   STM32F407xx USE_HAL_DRIVER USE_FULL_LL_DRIVER
   MINIHIL_FW_VERSION="${PROJECT_VERSION}"
+  MINIHIL_FW_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+  MINIHIL_FW_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+  MINIHIL_FW_VERSION_PATCH=${PROJECT_VERSION_PATCH}
   $<$<CONFIG:Debug>:DEBUG>)
 target_compile_options(fw_common INTERFACE
   ${MCU_FLAGS} -ffunction-sections -fdata-sections -fno-common
@@ -115,6 +118,7 @@ target_compile_options(startup PRIVATE $<$<COMPILE_LANGUAGE:C>:-w>)
 add_executable(minihil
   $<TARGET_OBJECTS:startup>
   src/app/main.c
+  src/app/commands.c
   src/app/host_link.c
   src/protocol/cobs.c
   src/protocol/crc16.c

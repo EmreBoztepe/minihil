@@ -7,6 +7,8 @@
 #include "stm32f4xx_hal.h"
 
 #define BOARD_NAME "stm32f407_disco"
+/* board_id reported by GET_INFO (docs/PROTOCOL.md section 10). */
+#define BOARD_ID 0x0001U
 
 /* Host link over UART (default, MINIHIL_HOST_LINK=uart), used by
  * platform/stm32f4/host_uart.c. USART2: PA2 = TX, PA3 = RX (AF7), 8N1.

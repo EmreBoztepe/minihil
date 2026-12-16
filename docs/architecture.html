@@ -109,7 +109,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 <header class="band">
  <div class="wrap">
   <h1>miniHIL mimari durumu</h1>
-  <p class="lead">Protokol v1'in ilk dilimi kodda hazır: <code>PING</code>, UART (DMA) sürücüsüyle birlikte derleniyor ve protokol yolu unit testlerden geçiyor, ama donanımda henüz denenmedi. Sırada M1'in kalanı var: <code>GET_INFO</code>, <code>HEARTBEAT</code> ve güvenli durum; kart gelince de UART üzerinden <code>PING</code> kabulü.</p>
+  <p class="lead">Protokol v1'in ilk dilimi kodda hazır: <code>PING</code>, UART (DMA) sürücüsüyle birlikte derleniyor ve protokol yolu unit testlerden geçiyor, ama donanımda henüz denenmedi. <code>GET_INFO</code> ve <code>hilctl info</code> da eklendi. Sırada M1'in kalanı var: <code>HEARTBEAT</code>, <code>RESET_TO_SAFE</code> ve güvenli durum; kart gelince de UART üzerinden donanım kabulü.</p>
   <div class="figs" id="figs"></div>
   <nav class="scroll"><a href="#mimari">Mimari</a><a href="#milestone">Milestone'lar</a><a href="#sozlesme">Sözleşmeler</a><a href="#katman">Yapılandırma</a><a href="#karar">Kararlar</a></nav>
  </div>
@@ -173,7 +173,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 </section>
 
 <footer class="band">
- <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.2 ve kod, commit <code>f8782bc</code>, 16 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
+ <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.2 ve kod, son güncelleme: GET_INFO eklendi, 16 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
 </footer>
 
 <script>
@@ -190,7 +190,7 @@ const M=[
   ['plan','Test editörü ve runner ekranı, rapor görüntüleme','M6']],f:'host/minihil_gui/'},
  {id:'cli',x:140,y:56,w:112,h:54,n:'CLI',s:'hilctl',side:'Host',items:[
   ['ok','hilctl ping (--baud, varsayılan 921600)'],
-  ['plan','hilctl info','M1'],
+  ['ok','hilctl info: kart, firmware, protokol sürümü, UID'],
   ['plan','hilctl configure | set | read','M2'],
   ['plan','minihil apply <profil>','M4'],
   ['plan','minihil run <test klasörü>','M5'],
@@ -208,7 +208,8 @@ const M=[
  {id:'device',x:16,y:296,w:236,h:54,n:'device',s:'Device API · seq · timeout',side:'Host',items:[
   ['ok','ping()'],
   ['ok','seq eşleme, 100 ms zaman aşımı, 3 yeniden deneme'],
-  ['plan','get_info, heartbeat (arka planda), reset_to_safe','M1'],
+  ['ok','get_info(), protokol sürümü uyuşmazsa reddeder'],
+  ['plan','heartbeat (arka planda), reset_to_safe','M1'],
   ['plan','configure, set, read, get_config','M2'],
   ['plan','Device(link): transport seçimi','K12']],f:'host/minihil/device.py'},
  {id:'hproto',x:16,y:376,w:236,h:54,n:'protocol',s:'Packet · COBS · CRC-16',side:'Host',items:[
@@ -224,9 +225,9 @@ const M=[
   ['plan','µs zaman sayacı, zaman damgası','M2']],f:'firmware/src/app/main.c'},
  {id:'hostlink',x:360,y:136,w:220,h:54,n:'host_link',s:'Dispatch · komutlar',side:'Firmware',items:[
   ['ok','Dispatch: sürüm, tür, uzunluk kontrolü, hata yanıtları'],
-  ['ok','PING'],
+  ['ok','PING, GET_INFO (komut işleme commands.c\'de)'],
   ['ok','Oturum değişince yarım çerçeveyi ve eski yanıtı atma'],
-  ['plan','GET_INFO, RESET_TO_SAFE, HEARTBEAT','M1'],
+  ['plan','RESET_TO_SAFE, HEARTBEAT','M1'],
   ['plan','CONFIGURE, SET, READ, GET_CONFIG','M2'],
   ['chg','Yalnız paketlerle çalışma (COBS StreamLink\'e taşınır)','K12']],f:'firmware/src/app/host_link.c'},
  {id:'fproto',x:360,y:243,w:220,h:54,n:'protocol',s:'cobs · crc16 · frame · packet',side:'Firmware',items:[
@@ -264,6 +265,7 @@ const M=[
   txt:'Analog ve dijital girişlerine HIL\'in ürettiği sinyaller gelir. Çıkışları (fan, enjektör, ateşleme…) HIL\'in GPIO, ADC ve capture kanallarıyla ölçülür. 0–3.3 V üstü seviyeler M8\'deki I/O kartını bekler.'},
  {id:'boards',x:360,y:532,w:484,h:48,n:'boards · platform',s:'clock · LED · fault · startup · host UART ayarları',side:'Firmware',items:[
   ['ok','Clock 168 MHz, LED\'ler, fault handler\'lar'],
+  ['ok','Kart kimliği: BOARD_ID ve MCU UID (device_info.h)'],
   ['ok','Kart üstü parçalar güvenli seviyede (LIS3DSH CS, codec reset)'],
   ['ok','Host UART ayarları: pin, baud, DMA akışları (board.h)'],
   ['ok','Startup, linker script, CMake preset\'leri'],
@@ -330,13 +332,14 @@ const MS=[
  {id:'M1',t:'Protokol v1',m:['hostlink','fproto','transport','hproto','device','cli','core','hlink'],items:[
   ['plan','PROTOCOL.md taslağı: gözden geçirme bekliyor'],
   ['ok','Host bağlantısı soyutlaması (K11): host_transport.h, host_link, UART (DMA), USB adaptörü'],
-  ['ok','Firmware: cobs, crc16, frame, packet, komut yönlendirme, PING'],
-  ['plan','Firmware: GET_INFO, RESET_TO_SAFE, HEARTBEAT'],
-  ['ok','Host: minihil.device ve hilctl ping'],['plan','Host: hilctl info'],
+  ['ok','Firmware: cobs, crc16, frame, packet, komut yönlendirme, PING, GET_INFO'],
+  ['plan','Firmware: RESET_TO_SAFE, HEARTBEAT'],
+  ['ok','Host: minihil.device, hilctl ping ve hilctl info'],
   ['plan','Heartbeat zaman aşımı → güvenli durum (K9)'],
   ['ok','[U] COBS/CRC vektörleri, bozuk çerçeve sonrası resync'],
   ['ok','[U] PING vektörü, 255 bayt payload, USB meşgul, yeniden bağlanma'],
   ['ok','[U] rx_ring, USB adaptöründe oturum ve hata bildirimi'],
+  ['ok','[U] GET_INFO düzeni, uçtan uca çerçeve, sürüm uyuşmazlığı reddi'],
   ['ok','[B] f407-debug, f407-release, f407-usb-debug uyarısız'],
   ['plan','[H] UART üzerinden hilctl ping (3.3 V USB-UART, PA2/PA3)'],
   ['plan','[H] 10.000 PING: kayıp 0, ortalama ve p99 gecikme'],

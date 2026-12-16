@@ -1,5 +1,6 @@
 #include "host_link.h"
 
+#include "commands.h"
 #include "frame.h"
 #include "host_transport.h"
 #include "packet.h"
@@ -14,6 +15,7 @@ static uint8_t s_packet[PACKET_MAX_SIZE];
 static uint8_t s_rx[HOST_LINK_RX_CHUNK];
 static size_t s_rx_length;
 static size_t s_rx_offset;
+static uint8_t s_reply_payload[PACKET_MAX_PAYLOAD];
 static uint8_t s_reply[FRAME_MAX_WIRE_SIZE];
 static size_t s_reply_length;
 static size_t s_reply_offset;
@@ -41,9 +43,12 @@ static size_t Dispatch(const uint8_t *packet, size_t length, uint8_t *reply)
   {
     error = PROTOCOL_ERR_BAD_KIND;
   }
-  else if (header.msg_type != PROTOCOL_MSG_PING)
+  else
   {
-    error = PROTOCOL_ERR_UNKNOWN_CMD;
+    size_t reply_payload_length = 0U;
+    error = Commands_Execute(header.msg_type, payload, header.length, s_reply_payload, &reply_payload_length);
+    header.length = (uint8_t)reply_payload_length;
+    payload = s_reply_payload;
   }
 
   header.version = PROTOCOL_VERSION;
