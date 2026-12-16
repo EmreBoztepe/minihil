@@ -1,5 +1,7 @@
 #include "host_link.h"
 
+#include <string.h>
+
 #include "commands.h"
 #include "frame.h"
 #include "heartbeat.h"
@@ -41,6 +43,7 @@ static size_t Dispatch(const uint8_t *packet, size_t length, uint8_t *reply)
   }
 
   uint8_t error = 0U;
+  size_t reply_payload_length = 0U;
   if (status == PACKET_BAD_LENGTH)
   {
     error = PROTOCOL_ERR_BAD_LEN;
@@ -55,20 +58,25 @@ static size_t Dispatch(const uint8_t *packet, size_t length, uint8_t *reply)
   }
   else
   {
-    size_t reply_payload_length = 0U;
     error = Commands_Execute(header.msg_type, payload, header.length, s_reply_payload, &reply_payload_length);
-    header.length = (uint8_t)reply_payload_length;
-    payload = s_reply_payload;
   }
 
   header.version = PROTOCOL_VERSION;
   header.kind = PROTOCOL_KIND_RESPONSE;
   if (error != 0U)
   {
+    /* ERROR payload: the code, then the command's detail bytes if any. */
     header.kind = PROTOCOL_KIND_ERROR;
-    header.length = 1U;
-    payload = &error;
+    if (reply_payload_length >= PACKET_MAX_PAYLOAD)
+    {
+      reply_payload_length = 0U;
+    }
+    memmove(&s_reply_payload[1], s_reply_payload, reply_payload_length);
+    s_reply_payload[0] = error;
+    ++reply_payload_length;
   }
+  header.length = (uint8_t)reply_payload_length;
+  payload = s_reply_payload;
 
   size_t reply_length = 0U;
   if (!Packet_EncodeFrame(&header, payload, reply, FRAME_MAX_WIRE_SIZE, &reply_length))

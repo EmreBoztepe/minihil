@@ -103,6 +103,47 @@ void Error_Handler(void)
   }
 }
 
+/* ---- HIL pins (PROTOCOL.md section 10) --------------------------------- */
+
+#if !defined(MINIHIL_HOST_LINK_USB)
+#error "MINIHIL_HOST_LINK_USB must be defined by the build"
+#endif
+
+#define PINS(...) ((uint16_t)(__VA_ARGS__))
+#define P(n) (1U << (n))
+
+/* LQFP100: ports A-E complete, port H only PH0/PH1. F, G and I not bonded. */
+static const uint16_t s_present[8] = {0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU, 0U, 0U, PINS(P(0) | P(1))};
+
+static const uint16_t s_reserved[8] = {
+#if MINIHIL_HOST_LINK_USB
+  /* PA9 VBUS, PA11 DM, PA12 DP; PA13 SWDIO, PA14 SWCLK. */
+  [0] = PINS(P(9) | P(11) | P(12) | P(13) | P(14)),
+#else
+  /* PA2 USART2 TX, PA3 USART2 RX; PA13 SWDIO, PA14 SWCLK. */
+  [0] = PINS(P(2) | P(3) | P(13) | P(14)),
+#endif
+  [2] = PINS(P(0)),                                  /* PC0: OTG_FS power switch, kept off */
+  [3] = PINS(P(4) | P(12) | P(13) | P(14) | P(15)), /* PD4 codec reset, PD12-PD15 LEDs */
+  [4] = PINS(P(3)),                                  /* PE3: accelerometer chip select */
+  [7] = PINS(P(0) | P(1)),                           /* PH0, PH1: 8 MHz crystal */
+};
+
+HilPinState Board_HilPinState(uint8_t pin)
+{
+  const uint8_t port = pin >> 4;
+  const uint16_t mask = (uint16_t)(1U << (pin & 0x0FU));
+  if ((port >= 8U) || ((s_present[port] & mask) == 0U))
+  {
+    return HIL_PIN_ABSENT;
+  }
+  if ((s_reserved[port] & mask) != 0U)
+  {
+    return HIL_PIN_RESERVED;
+  }
+  return HIL_PIN_FREE;
+}
+
 /* ---- Time base and device identity ------------------------------------ */
 
 uint32_t Clock_Millis(void)

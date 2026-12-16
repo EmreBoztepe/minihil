@@ -3,6 +3,15 @@
 set(PLATFORM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../platform/stm32f4")
 set(APP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/app")
 set(UTIL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/util")
+set(CHANNELS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/channels")
+
+# Channel manager on the recording mock backend. safe_state drives the
+# channels, so every test that links it links this too.
+add_library(channels_under_test STATIC
+  ${CHANNELS_DIR}/channels.c
+  mock_hil_backend.c)
+target_include_directories(channels_under_test PUBLIC "${CHANNELS_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_options(channels_under_test PRIVATE ${PROJECT_WARNINGS} -UNDEBUG)
 
 # Protocol endpoint (host_link) over the USB CDC transport.
 add_executable(test_hil_usb_cdc
@@ -49,13 +58,24 @@ add_library(protocol_under_test STATIC
   ${PROTOCOL_DIR}/packet.c)
 target_include_directories(protocol_under_test PUBLIC "${PROTOCOL_DIR}")
 target_compile_options(protocol_under_test PRIVATE ${PROJECT_WARNINGS})
-target_link_libraries(test_hil_usb_cdc PRIVATE protocol_under_test)
-target_link_libraries(test_commands PRIVATE protocol_under_test)
-# Distinct digits so tests catch swapped version fields.
-target_compile_definitions(test_hil_usb_cdc PRIVATE
-  MINIHIL_FW_VERSION_MAJOR=3 MINIHIL_FW_VERSION_MINOR=4 MINIHIL_FW_VERSION_PATCH=5)
-target_compile_definitions(test_commands PRIVATE
-  MINIHIL_FW_VERSION_MAJOR=3 MINIHIL_FW_VERSION_MINOR=4 MINIHIL_FW_VERSION_PATCH=5)
+target_include_directories(channels_under_test PRIVATE "${PROTOCOL_DIR}")
+
+# Channel commands end to end: commands, channel manager, safe state hooks.
+add_executable(test_channels test_channels.c
+  ${APP_DIR}/commands.c
+  ${APP_DIR}/heartbeat.c
+  ${APP_DIR}/link_stats.c
+  ${APP_DIR}/safe_state.c)
+target_include_directories(test_channels PRIVATE "${APP_DIR}")
+target_compile_options(test_channels PRIVATE ${PROJECT_WARNINGS} -UNDEBUG)
+add_test(NAME channels COMMAND test_channels)
+
+foreach(target test_hil_usb_cdc test_commands test_channels)
+  target_link_libraries(${target} PRIVATE protocol_under_test channels_under_test)
+  # Distinct digits so tests catch swapped version fields.
+  target_compile_definitions(${target} PRIVATE
+    MINIHIL_FW_VERSION_MAJOR=3 MINIHIL_FW_VERSION_MINOR=4 MINIHIL_FW_VERSION_PATCH=5)
+endforeach()
 
 foreach(test_name cobs crc16 frame_packet)
   add_executable(test_${test_name} test_${test_name}.c)

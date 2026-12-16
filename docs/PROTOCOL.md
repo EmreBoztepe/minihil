@@ -74,7 +74,7 @@ Kontrol değeri: `"123456789"` → `0x29B1`.
 |---|---|---|---|
 | `0x01` | REQUEST | host → kart | Komut |
 | `0x02` | RESPONSE | kart → host | Başarılı yanıt. `msg_type` ve `seq` istekle aynı |
-| `0x03` | ERROR | kart → host | Hata yanıtı. `msg_type` ve `seq` istekle aynı, payload: hata kodu (u8) |
+| `0x03` | ERROR | kart → host | Hata yanıtı. `msg_type` ve `seq` istekle aynı, payload: hata kodu (u8), ardından komuta özel ek bilgi olabilir (bölüm 7) |
 | `0x04` | EVENT | kart → host | Rezerve (ileride ADC akışı vb.). v1'de kullanılmaz |
 
 Host tanımadığı bir `kind` değerini taşıyan paketi yok sayar (bölüm 11).
@@ -137,6 +137,10 @@ Yanıt verilmeyen durumlarda host zaman aşımına düşer ve yeniden dener. Say
 | `0x05` | INVALID_ARG | Payload alanlarından biri geçersiz |
 | `0x06` | BUSY | Firmware isteği şu an işleyemiyor, host daha sonra tekrar dener |
 | `0x07` | INTERNAL | Beklenmeyen firmware hatası |
+| `0x08` | SAFE_STATE | Kart güvenli durumda, çıkışa yazılamaz. Önce `ENABLE_OUTPUTS` (M2) |
+
+Hata payload'ının ilk baytı her zaman hata kodudur. Bazı komutlar ardından ek bilgi taşır
+(kanal komutları: bölüm 8.5). Host bilmediği ek baytları yok sayar.
 
 ## 8. Komutlar
 
@@ -146,7 +150,14 @@ Yanıt verilmeyen durumlarda host zaman aşımına düşer ve yeniden dener. Say
 | `0x02` | GET_INFO | M1 |
 | `0x03` | RESET_TO_SAFE | M1 |
 | `0x04` | HEARTBEAT | M1 |
-| `0x10`–`0x2F` | Kanal komutları (`CONFIGURE`, `SET`, `READ`, `GET_CONFIG` …) | M2+ |
+| `0x10` | CONFIG_BEGIN | M2 |
+| `0x11` | CONFIG_CHANNEL | M2 |
+| `0x12` | CONFIG_COMMIT | M2 |
+| `0x13` | GET_CONFIG | M2 |
+| `0x14` | SET | M2 |
+| `0x15` | READ | M2 |
+| `0x16` | ENABLE_OUTPUTS | M2 |
+| `0x17`–`0x2F` | Rezerve: sonraki kanal komutları | M3+ |
 
 ### 8.1 PING (`0x01`)
 
@@ -172,9 +183,10 @@ Cihaz kimliği. Host bağlanınca ilk bunu sorar ve protokol sürümünü doğru
 | 6 | `max_payload` | u8 | Firmware'in kabul ettiği en büyük payload (v1: 255) |
 | 7 | `uid` | 12 bayt | MCU'nun benzersiz kimliği (STM32 UID), MCU belleğindeki bayt sırasıyla (F4: `UID_BASE` = `0x1FFF7A10`'dan itibaren). İzlenebilirlik için |
 | 19 | `channel_type_count` | u8 | N: desteklenen kanal tipi sayısı (M1: 0) |
-| 20 | `channel_types` | N × u8 | Kanal tipi kodları (M2'de tanımlanır) |
+| 20 | `channel_types` | N × u8 | Kanal tipi kodları (bölüm 8.5) |
+| 20 + N | `max_channels` | u8 | Firmware'in tuttuğu en çok kanal sayısı. M2'de eklendi (bölüm 11), M1 firmware'inde yoktur |
 
-Toplam: 20 + N bayt.
+Toplam: 21 + N bayt (M1 firmware'i: 20 + N).
 
 - İstekte payload varsa: ERROR `BAD_LEN`.
 - Host, `protocol_version` kendi sürümünden farklıysa bağlantıyı reddeder (bölüm 11).
@@ -208,10 +220,134 @@ Host'un canlı olduğunu bildirir ve watchdog'u kurar. Aynı zamanda durum okuma
 
 Toplam: 9 bayt.
 
+### 8.5 Kanal modeli (M2)
+
+Kart, host'un çalışma anında gönderdiği bir kanal listesiyle çalışır (K1). Her kanalın bir
+numarası (`0` … `max_channels − 1`), tipi, pini ve tipe özel parametreleri vardır. `SET` ve
+`READ` kanalı numarasıyla seçer, pin yalnız yapılandırmada geçer.
+
+- **Pin kodu:** `u8 = port × 16 + pin numarası`. Port A = 0, B = 1, … H = 7.
+  Örnek: PA4 = `0x04`, PC1 = `0x21`, PB10 = `0x1A`. Hangi ECU sinyalinin hangi pine gittiği
+  `hardware/` ve `profiles/` dosyalarında, host'ta tutulur (K7).
+- **Değerler ham sayımdır.** DAC ve ADC 12 bit (`0`–`4095`). Voltaj ↔ sayım dönüşümü ve
+  kalibrasyon host'ta, `hardware/` dosyasındaki referans voltajıyla yapılır.
+- **Yapılandırma iki aşamalıdır:** `CONFIG_BEGIN` → bir veya daha çok `CONFIG_CHANNEL` →
+  `CONFIG_COMMIT`. Commit atomiktir: geçerse eski yapılandırma tümüyle yenisiyle değişir,
+  geçmezse hiçbir şey değişmez. 255 baytı aşan listeler böylece parça parça yüklenir.
+- **Yeni yapılandırma her zaman pasif başlar.** Başarılı commit kartı güvenli duruma alır
+  (`CONFIGURED`). Çıkışlar `ENABLE_OUTPUTS` ile açılır (bölüm 9).
+- **Firmware'in reddettiği pinler** yalnız kartın kendi kullandığı pinlerdir: host bağlantısı,
+  SWD, kristal, durum LED'leri, kart üstü çiplerin kontrol pinleri (bölüm 10). Kart üstü
+  bileşenlerle paylaşılan ama kullanılabilen pinler (ör. Discovery'de PA4 codec, PA5
+  ivmeölçer) için uyarılar `hardware/` dosyasında, host'ta verilir (K10).
+
+**Kanal tipleri:**
+
+| Kod | Tip | Pin yeteneği | Parametreler (`params`, 8 bayt) | Güvenli durumda |
+|---|---|---|---|---|
+| `0x01` | `gpio_out` | GPIO | `[0]` drive: `0` push-pull, `1` open-drain. `[1]` initial: `0`/`1` | Giriş, pull yok (high-Z) |
+| `0x02` | `gpio_in` | GPIO | `[0]` pull: `0` yok, `1` pull-up, `2` pull-down | Değişmez |
+| `0x03` | `dac_out` | DAC | `[0..1]` initial: u16, `0`–`4095` | `0` (0 V) |
+| `0x04` | `adc_in` | ADC | `[0]` samples: `1`–`255`, `READ` başına ortalanan örnek sayısı | Değişmez |
+
+`params` içinde kullanılmayan baytlar `0` olmalıdır, değilse `BAD_PARAM`. İleride yeni
+parametreler bu baytlara eklenir.
+
+**Kanal girdisi** (12 bayt, `CONFIG_CHANNEL` ve `GET_CONFIG`'te aynı düzen):
+
+| Ofset | Alan | Tip | Açıklama |
+|---|---|---|---|
+| 0 | `index` | u8 | Kanal numarası |
+| 1 | `type` | u8 | Kanal tipi kodu |
+| 2 | `pin` | u8 | Pin kodu |
+| 3 | `reserved` | u8 | `0` |
+| 4 | `params` | 8 bayt | Tipe özel parametreler |
+
+**Kanal hata ayrıntısı:** Kanal komutları geçersiz bir değeri `INVALID_ARG` ile reddeder ve
+hata payload'ına iki bayt ekler: `[0x05, index, reason]`.
+
+| `reason` | Ad | Anlam |
+|---|---|---|
+| `0x01` | BAD_INDEX | Kanal numarası sınır dışı veya yapılandırılmamış |
+| `0x02` | BAD_TYPE | Tanımsız kanal tipi |
+| `0x03` | BAD_PIN | Kartta böyle bir pin yok |
+| `0x04` | PIN_RESERVED | Pin kartın kendi işi için ayrılmış |
+| `0x05` | PIN_NOT_CAPABLE | Pin bu tipi desteklemiyor (ör. PB0'da DAC) |
+| `0x06` | PIN_IN_USE | Aynı pin iki kanalda |
+| `0x07` | BAD_PARAM | Parametre aralık dışı veya ayrılmış bayt `0` değil |
+| `0x08` | MISSING_CHANNEL | Commit edilen aralıkta tanımsız kanal |
+| `0x09` | WRONG_TYPE | Komut bu tipteki kanala uygulanamaz (ör. `gpio_in`'e `SET`) |
+| `0x0A` | BAD_VALUE | `SET` değeri aralık dışı |
+
+### 8.6 CONFIG_BEGIN (`0x10`)
+
+- İstek: boş. Yanıt: boş.
+- Hazırlık alanını temizler. Uygulanmış yapılandırma ve çıkışlar değişmez.
+
+### 8.7 CONFIG_CHANNEL (`0x11`)
+
+- İstek: 1–20 kanal girdisi art arda (12 × k bayt). Boy 12'nin katı değilse veya boşsa `BAD_LEN`.
+- Yanıt: boş.
+- Her girdi tek başına doğrulanır: numara, tip, pin, pin yeteneği, parametreler. Bir girdi
+  geçersizse `INVALID_ARG` + `[index, reason]` döner ve o paketteki hiçbir girdi yazılmaz.
+- Geçerli girdiler hazırlık alanında aynı numaralı kanalın üzerine yazılır. Aynı istek
+  tekrar gelirse sonuç değişmez (idempotent).
+
+### 8.8 CONFIG_COMMIT (`0x12`)
+
+- İstek: `count` (u8): kanal sayısı, `0`–`max_channels`. Yanıt: boş.
+- Hazırlık alanındaki `0` … `count − 1` kanallarının hepsi tanımlı olmalı (`MISSING_CHANNEL`)
+  ve hiçbir pin iki kanalda kullanılmamalıdır (`PIN_IN_USE`).
+- Geçerse: eski kanalların pinleri serbest bırakılır (analog mod, high-Z), yeni kanallar
+  kurulur ve kart güvenli duruma geçer (`CONFIGURED`). Geçmezse hiçbir şey değişmez.
+- Hazırlık alanı commit'ten sonra korunur, aynı commit tekrar gelirse sonuç aynıdır.
+  `count = 0` bütün kanalları kaldırır. `count > max_channels` ise `BAD_INDEX` döner
+  (`index = count`).
+- Kontrol sırası kanal numarasına göredir: her kanal için önce tanımlı mı, sonra pini daha
+  küçük numaralı bir kanalda kullanılıyor mu bakılır. İlk hata döner.
+
+### 8.9 GET_CONFIG (`0x13`)
+
+- İstek: `first` (u8): okunacak ilk kanal numarası.
+- Yanıt: `count` (u8): uygulanmış kanal sayısı. Ardından `first`'ten başlayarak en çok 20
+  kanal girdisi (12 bayt). `first ≥ count` ise yalnız `count` döner.
+- 20'den çok kanal varsa host `first = 20`, `40` … ile devam eder.
+
+### 8.10 SET (`0x14`)
+
+- İstek: `index` (u8), `value` (u16). `gpio_out`: `0`/`1`. `dac_out`: `0`–`4095`.
+- Yanıt: boş.
+- Hatalar: yapılandırılmamış kanal → `BAD_INDEX`, giriş kanalı → `WRONG_TYPE`, aralık dışı
+  değer → `BAD_VALUE` (hepsi `INVALID_ARG` ile). Kart güvenli durumdayken → `SAFE_STATE`.
+
+### 8.11 READ (`0x15`)
+
+- İstek: `index` (u8). Her tipte çalışır, güvenli durumda da.
+- Yanıt, kanal tipine göre:
+
+| Tip | Yanıt |
+|---|---|
+| `gpio_out`, `gpio_in` | `level` (u8): pinin o anki gerçek seviyesi, `0`/`1` |
+| `dac_out` | `value` (u16): sürülen değer (güvenli durumda `0`) |
+| `adc_in` | `mean_x16` (u16): ortalama × 16 (1/16 LSB çözünürlük), `min` (u16), `max` (u16) |
+
+- `adc_in`: `samples` kadar örnek istek anında alınır ve ortalanır. Örnek başına yaklaşık
+  25 µs (F407, 480 çevrim örnekleme), 255 örnek ≈ 6 ms.
+
+### 8.12 ENABLE_OUTPUTS (`0x16`)
+
+- İstek: boş. Yanıt: boş.
+- Güvenli durumdan çıkar (`safe_state = 0`). Çıkışlar yapılandırmadaki başlangıç
+  değerleriyle sürülür.
+- Kart zaten güvenli durumda değilse hiçbir şey yapmaz (idempotent). Watchdog'u değiştirmez.
+
 ## 9. Güvenli durum ve heartbeat (K9)
 
-**Güvenli durum:** tüm çıkışlar pasif. DAC 0 V, PWM durmuş, GPIO çıkışları high-Z.
-Güvenli durumdan çıkış ancak açık bir komutla olur (M2'de kanal komutlarıyla tanımlanacak).
+**Güvenli durum:** tüm çıkışlar pasif. DAC 0 V, PWM durmuş, GPIO çıkışları high-Z (kanal
+tiplerine göre ayrıntı: bölüm 8.5). Güvenli durumdan yalnız `ENABLE_OUTPUTS` ile çıkılır.
+Çıkışlar o zaman yapılandırmadaki başlangıç değerleriyle açılır. Güvenli durumdayken çıkışa
+`SET` gelirse `SAFE_STATE` hatası döner. Böylece bağlantı koptuktan sonra geç gelen bir
+istek çıkışları kendiliğinden açamaz.
 
 | `safe_state` | Neden | Ne zaman |
 |---|---|---|
@@ -220,6 +356,7 @@ Güvenli durumdan çıkış ancak açık bir komutla olur (M2'de kanal komutlar�
 | `0x02` | HEARTBEAT_TIMEOUT | Watchdog süresi doldu |
 | `0x03` | HOST_REQUEST | `RESET_TO_SAFE` komutu |
 | `0x04` | LINK_DISCONNECT | Host bağlantısı düştü. Yalnız bağlantı durumunu bilen transport'larda (USB CDC: kablo çıktı, host suspend). UART'ta oluşmaz |
+| `0x05` | CONFIGURED | Yeni yapılandırma uygulandı (`CONFIG_COMMIT`) |
 
 **Watchdog kuralları:**
 
@@ -245,6 +382,22 @@ Güvenli durumdan çıkış ancak açık bir komutla olur (M2'de kanal komutlar�
 | `board_id` | Kart |
 |---|---|
 | `0x0001` | STM32F407 Discovery (`stm32f407_disco`) |
+
+**STM32F407 Discovery'de firmware'in reddettiği pinler (`PIN_RESERVED`):**
+
+| Pin | Neden |
+|---|---|
+| PA2, PA3 | UART host bağlantısı (USART2). USB build'de serbest |
+| PA9, PA11, PA12 | USB host bağlantısı (VBUS, DM, DP). Yalnız USB build'de |
+| PA13, PA14 | SWD (ST-LINK) |
+| PH0, PH1 | 8 MHz kristal |
+| PC0 | USB OTG güç anahtarı, kapalı tutulur |
+| PD4 | Audio codec reset, resette tutulur |
+| PE3 | İvmeölçer chip select, seçilmemiş tutulur |
+| PD12–PD15 | Durum LED'leri |
+
+Kartta olmayan pinler (`BAD_PIN`): F, G, I portları ve PH2–PH15 (LQFP100 kılıf).
+ADC yetenekli pinler: PA0–PA7, PB0, PB1, PC0–PC5. DAC: PA4, PA5.
 
 ## 11. Sürümleme
 
@@ -302,8 +455,10 @@ paket  : 01 01 02 03 00 00 d9 55
 çerçeve: 05 01 01 02 03 01 03 d9 55 00
 ```
 
-**GET_INFO yanıtı**: firmware 0.1.0, `board_id = 0x0001`, `max_payload = 255`, örnek
-UID `10 11 … 1b`, kanal tipi yok:
+**GET_INFO yanıtı** (M1 firmware'i): firmware 0.1.0, `board_id = 0x0001`,
+`max_payload = 255`, örnek UID `10 11 … 1b`, kanal tipi yok, `max_channels` alanı yok. M2
+firmware'i bunun yerine `… 1b 04 01 02 03 04 20` gönderir: 4 kanal tipi ve
+`max_channels = 32`:
 
 ```
 paket  : 01 02 02 03 00 14 01 00 01 00 01 00 ff 10 11 12 13 14 15 16 17 18 19 1a 1b 00 52 57

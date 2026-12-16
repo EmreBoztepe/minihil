@@ -1,6 +1,6 @@
 # minihil — Uygulama Planı ve Milestone'lar
 
-> Durum: v1.2 — 16 Aralık 2026 (K11: host bağlantısı UART, K12: paket seviyesinde transport soyutlaması)
+> Durum: v1.3 — 16 Aralık 2026 (K13: kanal modeli)
 > Projenin mimari kararları ve yol haritası için tek geçerli kaynak bu dokümandır.
 
 ---
@@ -31,6 +31,7 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 | **K10** | **Doğrulama/akıl kontrolü host'ta**, firmware sadece temel kontrolleri yapar ve geçersiz komutu reddeder. | Çakışma tespiti, öneriler ve anlaşılır hata mesajları Python'da çok daha kolay. |
 | **K11** | **Host bağlantısı varsayılan olarak UART** (8N1, akış kontrolü yok, F407'de USART2 PA2/PA3 + DMA, 921600 baud). Protokol katmanı `host_transport.h` arayüzü üzerinden transport'tan bağımsızdır. USB CDC, USB device'ı olan kartlar için derleme seçeneği olarak kalır (`MINIHIL_HOST_LINK=usb`, `f407-usb-debug`). (16.12.2026, K1/K3'ü günceller) | Her kartta USB device portu yok, ama UART neredeyse her kartta erişilebilir (Nucleo'larda ST-LINK VCP olarak). COBS bayt akışı için tasarlandığından protokol değişmez. Bağlantı kopması USB'deki gibi algılanamaz, heartbeat (K9) ile yakalanır. |
 | **K12** | **Host bağlantısı soyutlaması paket seviyesindedir** (hedef mimari, kod CAN'li ilk kartla yazılır). Komutlar ve paket formatı (başlık + payload + CRC) her transport'ta aynıdır. Altında bir `packet_link` arayüzü (paket gönder/al) bulunur. Akış transport'ları (UART, USB CDC, ileride TCP) paketleri COBS ile çerçeveler (`StreamLink`). Mesaj tabanlı transport'lar kendi sınırlarını kullanır: CAN için **ISO-TP** (ISO 15765-2), ileride UDP. Paket CRC'si her transport'ta korunur. Host tarafı aynı yapıdadır: `Device(link)` → `SerialLink` / `CanIsoTpLink` (`python-can` + `can-isotp`). Bayt akışı transport'u DMA ile ya da kesmeyle beslenebilir, arayüz DMA varsaymaz. (16.12.2026) | Bazı kartlarda UART pini de olmayabilir, haberleşme CAN ile gerekebilir. CAN bayt akışı değil, 8/64 baytlık mesajlardır. Bu yüzden soyutlama bayt akışında değil paket seviyesinde olmalıdır. Aynı desen UDS (CAN'de ISO-TP, Ethernet'te DoIP) ve ASAM XCP'de (on CAN / SxI / Ethernet / USB) kullanılır. Bugünkü `host_transport.h` bayt akışı arayüzü `StreamLink`'in altında aynen kalır. Komut işleme (`Dispatch`) zaten paket seviyesinde olduğu için refactor küçüktür ve test edilebilir CAN donanımı olmadan yapılmaz. |
+| **K13** | **Kanal modeli (M2):** Kanal yapılandırması MCU pinini taşır (`u8 = port × 16 + pin`), ECU sinyali → pin eşlemesi host'ta `hardware/` ve `profiles/` dosyalarındadır. DAC/ADC değerleri kabloda **ham sayım**dır, voltaj dönüşümü ve kalibrasyon host'ta yapılır. Yapılandırma `CONFIG_BEGIN` → `CONFIG_CHANNEL` → `CONFIG_COMMIT` ile atomik uygulanır ve kartı güvenli duruma alır. Çıkışlar yalnız açık `ENABLE_OUTPUTS` komutuyla açılır, güvenli durumda çıkışa `SET` reddedilir. ADC istek anında N örnek alıp ortalar. Firmware yalnız kendi kullandığı pinleri reddeder, kart üstü bileşen uyarıları host'tadır. (16.12.2026, ayrıntılar PROTOCOL.md bölüm 8.5–8.12) | Pin eşlemesi değişince firmware değişmez (K1). Ham sayım, kalibrasyonu ve harici DAC'ları (M8) host'ta tek yerde tutar. Açık etkinleştirme, bağlantı koptuktan sonra geç gelen bir isteğin ECU'ya kontrolsüz sinyal göndermesini engeller (K9). İstek anında ADC basit ve ölçüm anı belli. Sürekli örnekleme gerekirse akış (EVENT) ile eklenir. |
 
 ## 3. Mimari
 
@@ -179,15 +180,25 @@ Not: İlk 10.000 PING denemesinde gecikme ~36 ms çıktı. Sebep host tarafıyd�
 #### M2 — Kanal modeli + temel kanallar (GPIO, DAC, ADC)
 Amaç: Çalışma anında kanal yapılandırma ve ilk loopback ölçümü.
 
-- [ ] `hil_backend.h` arayüzü (pin, gpio, adc, dac)
-- [ ] Kanal yöneticisi: `CONFIGURE` (kanal listesi, atomik uygula veya reddet; 255 baytı aşan liste parça parça yüklenip `COMMIT` ile uygulanır, PROTOCOL.md bölüm 5), `SET`, `READ`, `GET_CONFIG`
-- [ ] Kanal tipleri: `gpio_out`, `gpio_in`, `dac_out`, `adc_in` (çoklu örnek + ortalama)
+- [x] [Protokol eki](PROTOCOL.md) (bölüm 8.5–8.12): kanal komutları, kanal girdisi, hata ayrıntısı, `SAFE_STATE` hatası, `CONFIGURED` güvenli durum nedeni, GET_INFO `max_channels`. Kararlar K13'te (16.12.2026)
+- [x] `hil_backend.h` arayüzü (pin, gpio, adc, dac): `src/channels/hil_backend.h`. STM32F4 LL backend'i `backend/stm32f4/hil_backend.c` (GPIO, DAC PA4/PA5 tamponlu, ADC1 480 çevrim örnekleme), kartın pin tablosu `Board_HilPinState` ile boards katmanında. Unit testler için kaydeden mock (16.12.2026, [U] [B], donanımda henüz denenmedi)
+- [x] Kanal yöneticisi: `CONFIG_BEGIN` / `CONFIG_CHANNEL` / `CONFIG_COMMIT` (atomik uygula veya reddet), `GET_CONFIG`, `SET`, `READ`, `ENABLE_OUTPUTS`. Güvenli duruma geçişte çıkışlar pasife alınır (K9). `src/channels/channels.c`, en çok 32 kanal; güvenli durum politikası `safe_state.c`'de (16.12.2026, [U])
+- [x] Kanal tipleri: `gpio_out`, `gpio_in`, `dac_out`, `adc_in` (çoklu örnek + ortalama, min/max) (16.12.2026, [U] [B], donanım doğrulaması loopback kabulünde)
 - [ ] `hardware/stm32f407_disco.yaml` v0: kullanılabilir pinler, yetenekler, Discovery üzerindeki rezerve/çakışan pinler (UM1472 şemasına göre doğrulanmış)
-- [ ] `hilctl configure|set|read` (ham kanal düzeyi)
+- [x] `hilctl configure | set | read | enable` (ham kanal düzeyi). Kanal tanımı komut satırında: `gpio_out:PD0:1:od`, `gpio_in:PD1:up`, `dac_out:PA4:2048`, `adc_in:PA1:32`. Host: `Device.configure/get_config/set/read/enable_outputs`, kanal hata ayrıntısı `DeviceError.index/reason` (16.12.2026, [U])
 - [ ] Loopback kablolaması dokümanı. Aday: DAC PA4 → ADC PA1, DAC PA5 → ADC PC1, GPIO çıkış → GPIO giriş (şemaya göre doğrulanacak)
 
 Kabul:
-- [U] Kanal yöneticisi mantığı (geçersiz pin/tip reddi, atomik uygulama) mock backend ile
+- [x] [U] Kanal yöneticisi mantığı (geçersiz pin/tip reddi, atomik uygulama, güvenli durumda SET reddi, güvenli duruma geçişte çıkışların pasife alınması) mock backend ile: `firmware/tests/test_channels.c`, `host/tests/test_channels.py` (16.12.2026)
+
+> Kablosuz duman testi [H] (16.12.2026, USB CDC): 26/26 kontrol geçti. Pin ret nedenleri; commit
+> sonrası pasif kurulum, ST-LINK ile çalışırken okunan GPIOE/GPIOA/DAC yazmaçlarıyla doğrulandı;
+> pull-up/pull-down okuması; güvenli durumda `SET` reddi; PE7'de 1000 toggle IDR üzerinden 0 hata
+> (kendi pininden geri okuma, loopback değil); `RESET_TO_SAFE` ve heartbeat zaman aşımında çıkışların
+> high-Z ve DAC'ın 0'a dönmesi; `ENABLE_OUTPUTS` ile başlangıç değerleri; boş yapılandırmada pinlerin
+> analog moda bırakılması. ADC 255 örnek `READ` 6.6 ms (USB gidiş-dönüş dahil). Aşağıdaki kabul
+> maddeleri jumper'lı loopback bekliyor.
+
 - [H] DAC→ADC 0–3.0 V taramasında, 0.1 V adımlarla, hata ≤ ±30 mV (ilk hedef, ölçüme göre güncellenir)
 - [H] GPIO loopback: 1000 toggle, hata 0
 - [H] `RESET_TO_SAFE` sonrası tüm çıkışların pasif olduğu ölçülerek gösterilir
@@ -293,5 +304,10 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 
 M1 donanım kabulü USB CDC üzerinden yapıldı ve protokol v1 kesinleşti (16.12.2026). M1'de
 kalan tek madde UART transport'unun donanım doğrulaması (3.3 V USB-UART çevirici, PA2/PA3;
-10.000 `PING` UART ile tekrarlanır). Sırada M2: `hil_backend.h`, kanal yöneticisi ve mock
-backend testleri, ardından kartta GPIO/DAC/ADC kanalları.
+10.000 `PING` UART ile tekrarlanır).
+
+M2'nin firmware ve host kodu yazıldı, unit testleri geçiyor ve iki build de derleniyor
+(16.12.2026). Kartta henüz denenmedi. Sırada: kartta duman testi (`hilctl configure/enable/
+set/read`), `hardware/stm32f407_disco.yaml` v0, loopback kablolama dokümanı ve [H] kabul
+ölçümleri. Not: DAC çıkış tamponu açıkken çıkış yaklaşık 0.2 V … VDDA − 0.2 V aralığındadır.
+0–3.0 V tarama kriteri ölçümden sonra bu aralığa göre güncellenecek.

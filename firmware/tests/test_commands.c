@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "channels.h"
 #include "clock.h"
 #include "commands.h"
 #include "device_info.h"
@@ -33,13 +34,14 @@ void DeviceInfo_ReadUid(uint8_t uid[DEVICE_INFO_UID_SIZE])
 
 static void TestGetInfo(void)
 {
-  static const uint8_t expected[PROTOCOL_GET_INFO_SIZE] = {
+  static const uint8_t expected[] = {
     0x01,                                                             /* protocol_version */
     0x03, 0x04, 0x05,                                                 /* fw 3.4.5 */
     0xB2, 0xA1,                                                       /* board_id, LE */
     0xFF,                                                             /* max_payload */
     0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, /* uid */
-    0x00                                                              /* channel types */
+    0x04, 0x01, 0x02, 0x03, 0x04,                                     /* channel types */
+    0x20                                                              /* max_channels */
   };
   uint8_t reply[PACKET_MAX_PAYLOAD];
   size_t reply_length = 99U;
@@ -85,6 +87,7 @@ static uint8_t Heartbeat(uint16_t timeout_ms, uint8_t *reply, size_t *reply_leng
 static void Reset(uint32_t now_ms)
 {
   s_now_ms = now_ms;
+  Channels_Init();
   SafeState_Init();
   Heartbeat_Init();
   LinkStats_Init();

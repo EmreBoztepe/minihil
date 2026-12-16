@@ -109,7 +109,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 <header class="band">
  <div class="wrap">
   <h1>miniHIL mimari durumu</h1>
-  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. Protokol v1 gözden geçirildi ve kesinleşti. M1'de yalnız UART transport'unun donanım doğrulaması kaldı, sırada M2'nin kanal modeli.</p>
+  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. Protokol v1 gözden geçirildi ve kesinleşti. M1'de yalnız UART transport'unun donanım doğrulaması kaldı. M2'nin kanal modeli (K13) kodda: kanal yöneticisi, GPIO/DAC/ADC backend'i ve <code>hilctl configure | set | read | enable</code> unit testlerden geçiyor ve derleniyor, kartta henüz denenmedi.</p>
   <div class="figs" id="figs"></div>
   <nav class="scroll"><a href="#mimari">Mimari</a><a href="#milestone">Milestone'lar</a><a href="#sozlesme">Sözleşmeler</a><a href="#katman">Yapılandırma</a><a href="#karar">Kararlar</a></nav>
  </div>
@@ -192,7 +192,7 @@ const M=[
   ['ok','hilctl ping (--baud, varsayılan 921600; --count ile kayıp ve gecikme istatistiği)'],
   ['ok','hilctl info: kart, firmware, protokol sürümü, UID'],
   ['ok','hilctl heartbeat, hilctl safe'],
-  ['plan','hilctl configure | set | read','M2'],
+  ['ok','hilctl configure | set | read | enable: ham kanal, kartta denenmedi'],
   ['plan','minihil apply <profil>','M4'],
   ['plan','minihil run <test klasörü>','M5'],
   ['plan','hilctl --link serial | can','K12']],f:'host/minihil/cli.py'},
@@ -212,7 +212,7 @@ const M=[
   ['ok','get_info(), protokol sürümü uyuşmazsa reddeder'],
   ['ok','heartbeat(), reset_to_safe()'],
   ['plan','Arka planda heartbeat gönderen yardımcı','M5'],
-  ['plan','configure, set, read, get_config','M2'],
+  ['ok','configure(), get_config(), set(), read(), enable_outputs(), kanal hata ayrıntısı'],
   ['plan','Device(link): transport seçimi','K12']],f:'host/minihil/device.py'},
  {id:'hproto',x:16,y:376,w:236,h:54,n:'protocol',s:'Packet · COBS · CRC-16',side:'Host',items:[
   ['ok','Packet encode/decode, CRC-16/CCITT'],
@@ -224,14 +224,15 @@ const M=[
   ['ok','Ana döngü ve durum LED\'leri (turuncu: güvenli durum)'],
   ['ok','Heartbeat watchdog → güvenli durum (K9)'],
   ['ok','Güvenli durum nedeni: açılış, zaman aşımı, RESET_TO_SAFE, USB kopması'],
-  ['plan','Güvenli durumda çıkışları pasife alma (kanal yöneticisiyle)','M2'],
+  ['ok','Güvenli durumda çıkışlar pasif (DAC 0, GPIO high-Z), yalnız ENABLE_OUTPUTS açar'],
   ['plan','µs zaman sayacı, zaman damgası','M2']],f:'firmware/src/app/main.c'},
  {id:'hostlink',x:360,y:136,w:220,h:54,n:'host_link',s:'Dispatch · komutlar',side:'Firmware',items:[
   ['ok','Dispatch: sürüm, tür, uzunluk kontrolü, hata yanıtları'],
   ['ok','PING, GET_INFO (komut işleme commands.c\'de)'],
   ['ok','Oturum değişince yarım çerçeveyi ve eski yanıtı atma'],
   ['ok','RESET_TO_SAFE, HEARTBEAT, hat hata sayaçları'],
-  ['plan','CONFIGURE, SET, READ, GET_CONFIG','M2'],
+  ['ok','CONFIG_BEGIN/CHANNEL/COMMIT, GET_CONFIG, SET, READ, ENABLE_OUTPUTS'],
+  ['ok','ERROR yanıtında ayrıntı: [kod, kanal, neden]'],
   ['chg','Yalnız paketlerle çalışma (COBS StreamLink\'e taşınır)','K12']],f:'firmware/src/app/host_link.c'},
  {id:'fproto',x:360,y:243,w:220,h:54,n:'protocol',s:'cobs · crc16 · frame · packet',side:'Firmware',items:[
   ['ok','cobs, crc16'],
@@ -249,18 +250,18 @@ const M=[
   ['plan','DMA\'sız kartlar için kesmeli UART','M10'],
   ['plan','CAN sürücüsü (host\'a ayrılmış bus)','K12']],f:'firmware/platform/stm32f4/host_*.c'},
  {id:'channels',x:640,y:136,w:204,h:54,n:'channels',s:'kanal yöneticisi · tipler',side:'Firmware',items:[
-  ['plan','Kanal yöneticisi: atomik CONFIGURE','M2'],
-  ['plan','gpio_out, gpio_in, dac_out, adc_in','M2'],
+  ['ok','Kanal yöneticisi: hazırlık + atomik commit, en çok 32 kanal'],
+  ['ok','gpio_out, gpio_in, dac_out, adc_in (kartta denenmedi)'],
   ['plan','pwm_out, freq_in','M3'],
   ['plan','uart, can (ECU tarafı)','M7'],
   ['plan','spi_dac_out','M8'],
   ['plan','crank_gen motoru, krank senkron yakalama','M9']],f:'firmware/src/channels/'},
  {id:'hal',x:640,y:243,w:204,h:54,n:'hil_backend.h',s:'donanım soyutlaması',side:'Firmware',items:[
-  ['plan','pin, gpio, adc, dac','M2'],
+  ['ok','pin, gpio, adc, dac'],
   ['plan','timer','M3'],
-  ['plan','uart, can','M7']],f:'firmware/src/include/hil_backend.h'},
+  ['plan','uart, can','M7']],f:'firmware/src/channels/hil_backend.h'},
  {id:'backend',x:640,y:350,w:204,h:54,n:'backend/stm32f4',s:'LL, çalışma anında pinmux',side:'Firmware',items:[
-  ['plan','GPIO, ADC, DAC','M2'],
+  ['ok','GPIO, ADC1, DAC (PA4/PA5), pin tablosu boards\'ta. Kartta denenmedi'],
   ['plan','TIM: prescaler/ARR hesabı','M3'],
   ['plan','USART, bxCAN','M7'],
   ['plan','SPI (harici DAC)','M8']],f:'firmware/backend/stm32f4/'},
@@ -308,18 +309,18 @@ const E=[
 const STEPS=[
  {m:['runner'],s:'plan',ms:'M5',t:'runner: testcase\'teki adım okunur: set COOLANT_TEMP = 90 °C'},
  {m:['config'],s:'plan',ms:'M4',t:'config: profil COOLANT_TEMP\'i AO1\'e bağlar, NTC tablosu 90 °C\'yi 1.85 V\'a çevirir'},
- {m:['device'],s:'plan',ms:'M2',t:'device: set(\'AO1\', 1.85) çağrısı bir SET isteği olur, seq numarası alır'},
+ {m:['device'],s:'ok',t:'device: set(2, 2296) çağrısı bir SET isteği olur, seq numarası alır (AO1 → kanal 2 ve 1.85 V → sayım dönüşümü M4\'te)'},
  {m:['hproto'],s:'ok',t:'protocol: başlık + payload + CRC-16 ile paket kurulur'},
  {m:['hlink'],s:'chg',ms:'K12',t:'link: paket COBS ile kodlanır, 0x00 ayırıcıyla seri porta yazılır'},
  {m:['transport'],s:'ok',t:'Kablo ve host_transport: UART 921600 baud, baytlar DMA ile rx_ring\'e düşer'},
  {m:['plink'],s:'chg',ms:'K12',t:'packet_link (bugün host_link içinde): COBS çözülür, paketin sınırı bulunur'},
  {m:['fproto'],s:'ok',t:'protocol: Packet_Parse CRC\'yi, sürümü ve uzunluğu doğrular'},
- {m:['hostlink'],s:'plan',ms:'M2',t:'host_link: Dispatch, SET\'i kanal yöneticisine yönlendirir (bugün yalnız PING var)'},
- {m:['channels'],s:'plan',ms:'M2',t:'channels: AO1 bir dac_out kanalı, 1.85 V isteğinin aralıkta olduğu kontrol edilir'},
- {m:['hal','backend'],s:'plan',ms:'M2',t:'hil_backend.h → backend/stm32f4: LL ile DAC kodu yazılır, PA4 = 1.85 V'},
+ {m:['hostlink'],s:'ok',t:'host_link: Dispatch, SET\'i commands.c üzerinden kanal yöneticisine yönlendirir'},
+ {m:['channels'],s:'ok',t:'channels: kanal 2 bir dac_out, değer 0–4095 aralığında ve kart güvenli durumda değil. Değilse SAFE_STATE hatası döner'},
+ {m:['hal','backend'],s:'ok',t:'hil_backend.h → backend/stm32f4: LL ile DAC yazmacına yazılır, PA4 = 1.85 V (kartta denenmedi)'},
  {m:['ecu'],s:'',t:'ECU: sıcaklık girişinde 1.85 V görür, motoru 90 °C sanar'},
  {m:['hostlink','fproto','plink','transport','hlink','hproto','device'],s:'ok',back:1,t:'RESPONSE aynı yoldan döner. Host seq ile eşler, 100 ms içinde gelmezse yeniden dener'},
- {m:['core','hostlink','channels'],s:'ok',hb:1,t:'Arka planda: host en geç 250 ms\'de bir HEARTBEAT gönderir. 1000 ms gelmezse core güvenli duruma geçer ve turuncu LED yanar. Çıkışları kapatma (DAC 0 V, PWM dur, GPIO high-Z) kanal yöneticisiyle M2\'de bağlanır'}
+ {m:['core','hostlink','channels'],s:'ok',hb:1,t:'Arka planda: host en geç 250 ms\'de bir HEARTBEAT gönderir. 1000 ms gelmezse core güvenli duruma geçer ve turuncu LED yanar. Kanal yöneticisi çıkışları kapatır: DAC 0, GPIO high-Z. Yeniden açmak için ENABLE_OUTPUTS gerekir'}
 ];
 
 /* Milestones from the plan: work items and acceptance criteria. */
@@ -350,10 +351,11 @@ const MS=[
   ['ok','[H] 10.000 PING, USB CDC: 0 kayıp, ort. 0.29 ms, p99 0.38 ms (32 B). UART ile tekrar bekliyor'],
   ['ok','[H] Host süreci öldürülünce güvenli duruma geçer (USB CDC, 500 ms watchdog)']]},
  {id:'M2',t:'Kanal modeli ve temel kanallar',sub:'GPIO, DAC, ADC',m:['channels','hal','backend','hostlink','core','device','cli'],items:[
-  ['plan','hil_backend.h: pin, gpio, adc, dac'],['plan','Kanal yöneticisi: CONFIGURE (atomik), SET, READ, GET_CONFIG'],
-  ['plan','gpio_out, gpio_in, dac_out, adc_in (çoklu örnek + ortalama)'],['plan','hardware/stm32f407_disco.yaml v0, rezerve pinler'],
-  ['plan','hilctl configure | set | read'],['plan','Loopback kablolama dokümanı'],
-  ['plan','[U] Kanal yöneticisi mantığı, mock backend'],['plan','[H] DAC→ADC 0–3.0 V, hata ≤ ±30 mV'],
+  ['ok','Protokol eki: 7 kanal komutu, hata ayrıntısı, SAFE_STATE, CONFIGURED (K13)'],
+  ['ok','hil_backend.h: pin, gpio, adc, dac'],['ok','Kanal yöneticisi: CONFIG_BEGIN/CHANNEL/COMMIT (atomik), SET, READ, GET_CONFIG, ENABLE_OUTPUTS'],
+  ['ok','gpio_out, gpio_in, dac_out, adc_in (çoklu örnek, ortalama, min/max)'],['plan','hardware/stm32f407_disco.yaml v0, rezerve pinler'],
+  ['ok','hilctl configure | set | read | enable'],['plan','Loopback kablolama dokümanı'],
+  ['ok','[U] Kanal yöneticisi mantığı, mock backend (firmware + host)'],['plan','[H] DAC→ADC 0–3.0 V, hata ≤ ±30 mV'],
   ['plan','[H] GPIO loopback 1000 toggle, hata 0'],['plan','[H] RESET_TO_SAFE sonrası çıkışlar pasif']]},
  {id:'M3',t:'Timer kanalları',sub:'PWM üretimi, frekans ölçümü',m:['channels','hal','backend'],items:[
   ['plan','Timer + kanal + AF eşlemesi, prescaler/ARR hesabı'],['plan','pwm_out, freq_in (input capture)'],
@@ -396,15 +398,15 @@ const CT=[
  ['Host ↔ firmware','Protokol v1 (kesinleşti): COBS + CRC-16 paketleri, UART 921600','ok','PING'],
  ['host_link ↔ packet_link','Tam paketler (başlık + payload + CRC)','chg','K12'],
  ['StreamLink ↔ host_transport','Beklemesiz bayt akışı, oturum kimliği','ok',''],
- ['host_link ↔ channels','configure / set / read / güvenli durum','plan','M2'],
- ['channels ↔ hil_backend.h','MCU\'dan bağımsız donanım işlemleri','plan','M2']
+ ['host_link ↔ channels','Kanal komutları, güvenli durum (Channels_Passivate / Activate)','ok','M2'],
+ ['channels ↔ hil_backend.h','MCU\'dan bağımsız pin işlemleri, kart pin tablosu','ok','M2']
 ];
 
 const LY=[
  ['testcases/ecu_x/fan_control.yaml','"COOLANT_TEMP = 90 °C" → "FAN_OUT aktif mi?"','runner ⏳ M5'],
  ['profiles/ecu_x.yaml','COOLANT_TEMP → AO1, NTC tablosu (°C → V) · FAN_OUT → DI3','config ⏳ M4'],
  ['hardware/stm32f407_disco.yaml','AO1 → DAC1_OUT1 (PA4), 0–3.3 V · DI3 → PB1, giriş','validator ⏳ M2–M4'],
- ['firmware: channels + backend','PA4 analog mod, DAC kanal 1 açık, pin yalnız burada','⏳ M2']
+ ['firmware: channels + backend','PA4 analog mod, DAC kanal 1 açık, pin yalnız burada','✅ M2 kodda, kartta denenmedi']
 ];
 
 const KR=[
@@ -419,7 +421,8 @@ const KR=[
  ['K9','Güvenli durum: açılış, kopma, heartbeat aşımı, RESET_TO_SAFE.'],
  ['K10','Doğrulama host\'ta; firmware yalnız geçersiz komutu reddeder.'],
  ['K11','✅ Host bağlantısı varsayılan UART; USB CDC derleme seçeneği.'],
- ['K12','⏳ Soyutlama paket seviyesinde: akışta COBS, CAN\'de ISO-TP. Kod CAN\'li kartla.']
+ ['K12','⏳ Soyutlama paket seviyesinde: akışta COBS, CAN\'de ISO-TP. Kod CAN\'li kartla.'],
+ ['K13','✅ Kanal modeli: MCU pin kodu, ham sayım, atomik yapılandırma, çıkışlar yalnız ENABLE_OUTPUTS ile açılır.']
 ];
 
 const svg=document.getElementById('dia');
@@ -481,17 +484,17 @@ function renderMs(){
  document.getElementById('mslist').innerHTML=MS.map(x=>{
   const live=x.items.filter(i=>i[0]!=='drop'),d=live.filter(i=>i[0]==='ok').length,t=live.length;
   const s=d===t?'ok':'plan';
-  return `<details data-ms="${x.id}"${x.id==='M1'?' open':''}><summary><span class="id">${x.id}</span><span class="tt">${SY[s]} ${esc(x.t)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</span><span class="track"><span style="width:${100*d/t}%"></span></span><span class="n">${d}/${t}</span></summary><div class="body"><ul class="items">${x.items.map(itemRow).join('')}</ul></div></details>`;
+  return `<details data-ms="${x.id}"${x.id==='M2'?' open':''}><summary><span class="id">${x.id}</span><span class="tt">${SY[s]} ${esc(x.t)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</span><span class="track"><span style="width:${100*d/t}%"></span></span><span class="n">${d}/${t}</span></summary><div class="body"><ul class="items">${x.items.map(itemRow).join('')}</ul></div></details>`;
  }).join('');
 }
 
 function renderStatic(){
  const st=M.filter(m=>!m.ext).map(stat);
  const c=k=>st.filter(x=>x.s===k).length;
- const m1=MS[1].items,m1d=m1.filter(i=>i[0]==='ok').length;
+ const m2=MS[2].items,m2d=m2.filter(i=>i[0]==='ok').length;
  document.getElementById('figs').innerHTML=[
   [`${c('ok')} ✅`,'modül tamamen kodda'],[`${c('chg')} 🔁`,'modül K12 ile değişecek'],[`${c('plan')} ⏳`,'modülde iş var'],
-  [`${m1d}/${m1.length}`,'M1 maddesi tamam'],['2/3','M1 donanım kriteri (UART kaldı)']
+  [`${m2d}/${m2.length}`,'M2 maddesi tamam'],['0/3','M2 donanım kriteri (kart bekliyor)']
  ].map(([b,s])=>`<div class="fig"><b>${b}</b><span>${s}</span></div>`).join('');
  document.getElementById('contracts').innerHTML=CT.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td>${SY[r[2]]} ${esc(r[3])}</td></tr>`).join('');
  document.getElementById('layers').innerHTML=LY.map((r,i)=>`${i?'<div class="down" aria-hidden="true">↓</div>':''}<div class="layer"><span class="who">${esc(r[2])}</span><b><code>${esc(r[0])}</code></b><span>${esc(r[1])}</span></div>`).join('');
