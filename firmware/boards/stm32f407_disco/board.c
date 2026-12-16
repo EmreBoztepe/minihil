@@ -1,5 +1,9 @@
 #include "board.h"
 
+#include <string.h>
+
+#include "device_info.h"
+
 static const uint16_t s_led_pins[] = {
   [BOARD_LED_GREEN] = GPIO_PIN_12,
   [BOARD_LED_ORANGE] = GPIO_PIN_13,
@@ -96,6 +100,19 @@ void Error_Handler(void)
   for (;;)
   {
   }
+}
+
+/* ---- Device identity (GET_INFO) --------------------------------------- */
+
+uint16_t DeviceInfo_BoardId(void)
+{
+  return BOARD_ID;
+}
+
+void DeviceInfo_ReadUid(uint8_t uid[DEVICE_INFO_UID_SIZE])
+{
+  /* 96-bit unique ID in system memory (RM0090 section 39.1). */
+  memcpy(uid, (const void *)UID_BASE, DEVICE_INFO_UID_SIZE);
 }
 
 /* ---- Runtime hooks ---------------------------------------------------- */

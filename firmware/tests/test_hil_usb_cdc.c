@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "crc16.h"
+#include "device_info.h"
 #include "frame.h"
 #include "hil_usb_cdc.h"
 #include "hil_usb_cdc_port.h"
@@ -30,6 +31,19 @@ uint32_t __get_PRIMASK(void) { return s_irq_mask; }
 void __disable_irq(void) { s_irq_mask = 1U; }
 void __set_PRIMASK(uint32_t value) { s_irq_mask = value; }
 void UsbDevice_Init(void) {}
+
+uint16_t DeviceInfo_BoardId(void)
+{
+  return 0x0001U;
+}
+
+void DeviceInfo_ReadUid(uint8_t uid[DEVICE_INFO_UID_SIZE])
+{
+  for (uint8_t i = 0U; i < DEVICE_INFO_UID_SIZE; ++i)
+  {
+    uid[i] = (uint8_t)(0x10U + i);
+  }
+}
 
 uint8_t CDC_Transmit_FS(uint8_t *data, uint16_t length)
 {
@@ -201,6 +215,29 @@ static void TestTransportSessionsAndFaults(void)
   assert(s_irq_mask == 0U);
 }
 
+static void TestGetInfo(void)
+{
+  /* GET_INFO request, seq = 3: the example frame in docs/PROTOCOL.md. */
+  static const uint8_t request[] = {0x05, 0x01, 0x01, 0x02, 0x03, 0x01, 0x03, 0xD9, 0x55, 0x00};
+  static const uint8_t info[PROTOCOL_GET_INFO_SIZE] = {
+    0x01, 0x03, 0x04, 0x05, 0x01, 0x00, 0xFF, 0x10, 0x11, 0x12,
+    0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x00};
+  const PacketHeader header = {PROTOCOL_VERSION, PROTOCOL_KIND_RESPONSE, PROTOCOL_MSG_GET_INFO, 3U,
+                               PROTOCOL_GET_INFO_SIZE};
+  uint8_t reply[FRAME_MAX_WIRE_SIZE];
+  size_t reply_length = 0U;
+  assert(Packet_EncodeFrame(&header, info, reply, sizeof(reply), &reply_length));
+
+  Configure();
+  HilUsbCdc_OnReceive(request, sizeof(request));
+  PollProtocol();
+  PollProtocol();
+  assert(s_tx_count == 1U);
+  assert(s_last_tx_length == reply_length);
+  assert(memcmp(s_last_tx, reply, reply_length) == 0);
+  HilUsbCdc_OnTransmitComplete();
+}
+
 static void TestRejectedPackets(void)
 {
   static const struct
@@ -346,8 +383,9 @@ int main(void)
   TestPingAfterReconnect();
   TestMaxPingAndBackpressure();
   TestRejectedPackets();
+  TestGetInfo();
   TestTransportSessionsAndFaults();
 
-  puts("PASS: USB transport and sessions, PING framing and errors, reply backpressure, reconnect and IRQ restoration");
+  puts("PASS: USB transport and sessions, PING and GET_INFO framing and errors, reply backpressure, reconnect and IRQ restoration");
   return 0;
 }

@@ -8,6 +8,7 @@ set(UTIL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/util")
 add_executable(test_hil_usb_cdc
   test_hil_usb_cdc.c
   ${APP_DIR}/host_link.c
+  ${APP_DIR}/commands.c
   ${PLATFORM_DIR}/host_usb.c
   ${PLATFORM_DIR}/hil_usb_cdc.c)
 target_include_directories(test_hil_usb_cdc PRIVATE
@@ -18,6 +19,12 @@ target_compile_options(test_hil_usb_cdc PRIVATE ${PROJECT_WARNINGS})
 # Tests use assert(); keep it enabled in every configuration.
 target_compile_options(test_hil_usb_cdc PRIVATE -UNDEBUG)
 add_test(NAME hil_usb_cdc COMMAND test_hil_usb_cdc)
+
+# Command handlers (PING, GET_INFO) with a fake device identity.
+add_executable(test_commands test_commands.c ${APP_DIR}/commands.c)
+target_include_directories(test_commands PRIVATE "${APP_DIR}")
+target_compile_options(test_commands PRIVATE ${PROJECT_WARNINGS} -UNDEBUG)
+add_test(NAME commands COMMAND test_commands)
 
 # Receive ring behind the UART transport's circular DMA.
 add_executable(test_rx_ring test_rx_ring.c ${UTIL_DIR}/rx_ring.c)
@@ -35,6 +42,12 @@ add_library(protocol_under_test STATIC
 target_include_directories(protocol_under_test PUBLIC "${PROTOCOL_DIR}")
 target_compile_options(protocol_under_test PRIVATE ${PROJECT_WARNINGS})
 target_link_libraries(test_hil_usb_cdc PRIVATE protocol_under_test)
+target_link_libraries(test_commands PRIVATE protocol_under_test)
+# Distinct digits so tests catch swapped version fields.
+target_compile_definitions(test_hil_usb_cdc PRIVATE
+  MINIHIL_FW_VERSION_MAJOR=3 MINIHIL_FW_VERSION_MINOR=4 MINIHIL_FW_VERSION_PATCH=5)
+target_compile_definitions(test_commands PRIVATE
+  MINIHIL_FW_VERSION_MAJOR=3 MINIHIL_FW_VERSION_MINOR=4 MINIHIL_FW_VERSION_PATCH=5)
 
 foreach(test_name cobs crc16 frame_packet)
   add_executable(test_${test_name} test_${test_name}.c)
