@@ -2,10 +2,13 @@
 # mocks of the vendor/CMSIS headers in mocks/.
 set(PLATFORM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../platform/stm32f4")
 set(APP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/app")
+set(UTIL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/util")
 
+# Protocol endpoint (host_link) over the USB CDC transport.
 add_executable(test_hil_usb_cdc
   test_hil_usb_cdc.c
-  ${APP_DIR}/usb_protocol.c
+  ${APP_DIR}/host_link.c
+  ${PLATFORM_DIR}/host_usb.c
   ${PLATFORM_DIR}/hil_usb_cdc.c)
 target_include_directories(test_hil_usb_cdc PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/mocks"
@@ -15,6 +18,12 @@ target_compile_options(test_hil_usb_cdc PRIVATE ${PROJECT_WARNINGS})
 # Tests use assert(); keep it enabled in every configuration.
 target_compile_options(test_hil_usb_cdc PRIVATE -UNDEBUG)
 add_test(NAME hil_usb_cdc COMMAND test_hil_usb_cdc)
+
+# Receive ring behind the UART transport's circular DMA.
+add_executable(test_rx_ring test_rx_ring.c ${UTIL_DIR}/rx_ring.c)
+target_include_directories(test_rx_ring PRIVATE "${UTIL_DIR}")
+target_compile_options(test_rx_ring PRIVATE ${PROJECT_WARNINGS} -UNDEBUG)
+add_test(NAME rx_ring COMMAND test_rx_ring)
 
 # Portable protocol code (src/protocol): no mocks needed.
 set(PROTOCOL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/protocol")

@@ -1,15 +1,19 @@
-#include "usb_protocol.h"
+#include "host_link.h"
 
 #include "frame.h"
+#include "host_transport.h"
 #include "packet.h"
-#include "stm32f4xx.h"
 
-static uint32_t s_configuration_id;
+/* Received bytes are framed in chunks of this size per main-loop pass. */
+#define HOST_LINK_RX_CHUNK 64U
+
+static uint32_t s_session;
+static uint32_t s_request_count;
 static FrameRx s_frame_rx;
 static uint8_t s_packet[PACKET_MAX_SIZE];
-static uint8_t s_rx[HIL_USB_CDC_PACKET_SIZE];
-static uint32_t s_rx_length;
-static uint32_t s_rx_offset;
+static uint8_t s_rx[HOST_LINK_RX_CHUNK];
+static size_t s_rx_length;
+static size_t s_rx_offset;
 static uint8_t s_reply[FRAME_MAX_WIRE_SIZE];
 static size_t s_reply_length;
 static size_t s_reply_offset;
@@ -59,51 +63,43 @@ static size_t Dispatch(const uint8_t *packet, size_t length, uint8_t *reply)
   return reply_length;
 }
 
-HilUsbCdc_Status UsbProtocol_Process(void)
+static void ResetSession(uint32_t session)
 {
-  /* Check the connection and transfer bytes atomically with respect to USB callbacks.
-   * Decode and encode outside the critical section. */
-  const uint32_t irq_state = __get_PRIMASK();
-  __disable_irq();
-  const uint32_t configuration_id = HilUsbCdc_GetConfigurationId();
-  if (configuration_id != s_configuration_id)
+  s_session = session;
+  FrameRx_Init(&s_frame_rx);
+  s_rx_length = 0U;
+  s_rx_offset = 0U;
+  s_reply_length = 0U;
+  s_reply_offset = 0U;
+}
+
+void HostLink_Init(void)
+{
+  s_request_count = 0U;
+  ResetSession(HostTransport_Session());
+}
+
+void HostLink_Process(void)
+{
+  /* A new session discards partial frames and replies meant for the old one. */
+  const uint32_t session = HostTransport_Session();
+  if (session != s_session)
   {
-    s_configuration_id = configuration_id;
-    FrameRx_Init(&s_frame_rx);
-    s_rx_length = 0U;
-    s_rx_offset = 0U;
-    s_reply_length = 0U;
-    s_reply_offset = 0U;
+    ResetSession(session);
   }
 
-  if (!HilUsbCdc_CanWrite())
-  {
-    __set_PRIMASK(irq_state);
-    return HIL_USB_CDC_BUSY;
-  }
-
+  /* Finish queuing the pending reply before taking more input (backpressure). */
   if (s_reply_offset < s_reply_length)
   {
-    size_t length = s_reply_length - s_reply_offset;
-    if (length > HIL_USB_CDC_PACKET_SIZE)
-    {
-      length = HIL_USB_CDC_PACKET_SIZE;
-    }
-    const HilUsbCdc_Status status = HilUsbCdc_Write(&s_reply[s_reply_offset], (uint32_t)length);
-    __set_PRIMASK(irq_state);
-    if (status == HIL_USB_CDC_OK)
-    {
-      s_reply_offset += length;
-    }
-    return status;
+    s_reply_offset += HostTransport_Write(session, &s_reply[s_reply_offset], s_reply_length - s_reply_offset);
+    return;
   }
 
   if (s_rx_offset == s_rx_length)
   {
-    s_rx_length = HilUsbCdc_Read(s_rx, sizeof(s_rx));
+    s_rx_length = HostTransport_Read(session, s_rx, sizeof(s_rx));
     s_rx_offset = 0U;
   }
-  __set_PRIMASK(irq_state);
 
   while (s_rx_offset < s_rx_length)
   {
@@ -115,9 +111,14 @@ HilUsbCdc_Status UsbProtocol_Process(void)
       s_reply_offset = 0U;
       if (s_reply_length != 0U)
       {
+        ++s_request_count;
         break;
       }
     }
   }
-  return HIL_USB_CDC_OK;
+}
+
+uint32_t HostLink_RequestCount(void)
+{
+  return s_request_count;
 }

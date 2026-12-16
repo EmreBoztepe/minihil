@@ -6,9 +6,10 @@
 #include "frame.h"
 #include "hil_usb_cdc.h"
 #include "hil_usb_cdc_port.h"
+#include "host_link.h"
+#include "host_transport.h"
 #include "packet.h"
 #include "usb_device.h"
-#include "usb_protocol.h"
 #include "usbd_cdc_if.h"
 
 USBD_HandleTypeDef hUsbDeviceFS;
@@ -28,6 +29,7 @@ static const uint8_t s_ping_reply[] = {0x05, 0x01, 0x02, 0x01, 0x01, 0x06,
 uint32_t __get_PRIMASK(void) { return s_irq_mask; }
 void __disable_irq(void) { s_irq_mask = 1U; }
 void __set_PRIMASK(uint32_t value) { s_irq_mask = value; }
+void UsbDevice_Init(void) {}
 
 uint8_t CDC_Transmit_FS(uint8_t *data, uint16_t length)
 {
@@ -58,38 +60,38 @@ static void Configure(void)
   HilUsbCdc_OnConfigured();
 }
 
-static HilUsbCdc_Status PollProtocol(void)
+static void PollProtocol(void)
 {
-  assert(HilUsbCdc_Process() == HIL_USB_CDC_OK);
-  return UsbProtocol_Process();
+  assert(HostTransport_Process());
+  HostLink_Process();
 }
 
 static void TestPingAfterReconnect(void)
 {
   Configure();
   HilUsbCdc_OnReceive(s_ping_request, 5U);
-  assert(PollProtocol() == HIL_USB_CDC_OK);
+  PollProtocol();
   HilUsbCdc_OnDeInit();
   HilUsbCdc_OnConfigured();
 
   /* A new request is accepted even when the previous connection left a partial frame. */
   HilUsbCdc_OnReceive(s_ping_request, 7U);
-  assert(PollProtocol() == HIL_USB_CDC_OK);
-  assert(PollProtocol() == HIL_USB_CDC_OK);
+  PollProtocol();
+  PollProtocol();
   assert(s_tx_count == 0U);
   HilUsbCdc_OnReceive(&s_ping_request[7], sizeof(s_ping_request) - 7U);
-  assert(PollProtocol() == HIL_USB_CDC_OK);
-  assert(PollProtocol() == HIL_USB_CDC_OK);
+  PollProtocol();
+  PollProtocol();
   assert(s_tx_count == 1U);
   assert(s_last_tx_length == sizeof(s_ping_reply));
   assert(memcmp(s_last_tx, s_ping_reply, sizeof(s_ping_reply)) == 0);
   HilUsbCdc_OnTransmitComplete();
 
   HilUsbCdc_OnReceive(s_ping_request, sizeof(s_ping_request));
-  assert(PollProtocol() == HIL_USB_CDC_OK);
+  PollProtocol();
   HilUsbCdc_OnDeInit();
   HilUsbCdc_OnConfigured();
-  assert(PollProtocol() == HIL_USB_CDC_OK);
+  PollProtocol();
   assert(s_tx_count == 1U); /* The staged response belonged to the previous connection. */
   assert(s_irq_mask == 0U);
 }
@@ -125,25 +127,27 @@ static void TestMaxPingAndBackpressure(void)
       length = HIL_USB_CDC_PACKET_SIZE;
     }
     HilUsbCdc_OnReceive(&requests[offset], (uint32_t)length);
-    assert(PollProtocol() == HIL_USB_CDC_OK);
+    PollProtocol();
     if (offset + length < request_length)
     {
-      assert(PollProtocol() == HIL_USB_CDC_OK);
+      PollProtocol();
       assert(s_tx_count == 0U);
     }
   }
 
   /* Submit the first chunk and hold its ownership until USB completes it. */
-  assert(PollProtocol() == HIL_USB_CDC_OK);
+  PollProtocol();
   assert(s_tx_count == 1U);
   assert(s_last_tx_length == HIL_USB_CDC_PACKET_SIZE);
   assert(memcmp(s_last_tx, reply, s_last_tx_length) == 0);
-  assert(PollProtocol() == HIL_USB_CDC_BUSY);
+  PollProtocol();
   assert(s_tx_count == 1U);
   HilUsbCdc_OnTransmitComplete();
 
+  /* A busy USB class keeps the chunk queued for the next pass. */
   s_tx_result = USBD_BUSY;
-  assert(PollProtocol() == HIL_USB_CDC_BUSY);
+  PollProtocol();
+  assert(s_tx_count == 2U);
   s_tx_result = USBD_OK;
   for (size_t offset = HIL_USB_CDC_PACKET_SIZE; offset < reply_length; offset += HIL_USB_CDC_PACKET_SIZE)
   {
@@ -152,16 +156,49 @@ static void TestMaxPingAndBackpressure(void)
     {
       length = HIL_USB_CDC_PACKET_SIZE;
     }
-    assert(PollProtocol() == HIL_USB_CDC_OK);
+    PollProtocol();
     assert(s_last_tx_length == length);
     assert(memcmp(s_last_tx, &reply[offset], length) == 0);
     HilUsbCdc_OnTransmitComplete();
   }
 
-  assert(PollProtocol() == HIL_USB_CDC_OK);
-  assert(PollProtocol() == HIL_USB_CDC_OK);
+  PollProtocol();
+  PollProtocol();
   assert(s_last_tx_length == sizeof(empty_reply));
   assert(memcmp(s_last_tx, empty_reply, sizeof(empty_reply)) == 0);
+}
+
+static void TestTransportSessionsAndFaults(void)
+{
+  uint8_t data[100];
+  uint8_t received[HIL_USB_CDC_PACKET_SIZE];
+  memset(data, 0x5A, sizeof(data));
+
+  Configure();
+  const uint32_t session = HostTransport_Session();
+  assert(HostTransport_Write(session + 1U, data, 4U) == 0U);
+  assert(s_tx_count == 0U);
+
+  s_tx_result = USBD_FAIL;
+  assert(HostTransport_Write(session, data, 4U) == 0U);
+  assert(!HostTransport_Process());
+  assert(HostTransport_Process()); /* A fault is reported once. */
+  s_tx_result = USBD_OK;
+  assert(HostTransport_Write(session, data, sizeof(data)) == HIL_USB_CDC_PACKET_SIZE);
+  assert(HostTransport_Write(session, data, 4U) == 0U); /* Previous chunk still in flight. */
+  HilUsbCdc_OnTransmitComplete();
+
+  HilUsbCdc_OnReceive(data, 4U);
+  assert(HostTransport_Read(session + 1U, received, sizeof(received)) == 0U);
+  assert(HostTransport_Read(session, received, sizeof(received)) == 4U);
+
+  HilUsbCdc_OnDeInit();
+  HilUsbCdc_OnConfigured();
+  assert(HostTransport_Session() != session);
+  HilUsbCdc_OnReceive(data, 4U);
+  assert(HostTransport_Read(session, received, sizeof(received)) == 0U);
+  assert(HostTransport_Write(session, data, 4U) == 0U);
+  assert(s_irq_mask == 0U);
 }
 
 static void TestRejectedPackets(void)
@@ -185,8 +222,8 @@ static void TestRejectedPackets(void)
   memcpy(bad_crc, s_ping_request, sizeof(bad_crc));
   bad_crc[sizeof(bad_crc) - 2U] ^= 1U;
   HilUsbCdc_OnReceive(bad_crc, sizeof(bad_crc));
-  assert(PollProtocol() == HIL_USB_CDC_OK);
-  assert(PollProtocol() == HIL_USB_CDC_OK);
+  PollProtocol();
+  PollProtocol();
   assert(s_tx_count == 0U);
 
   for (size_t i = 0U; i < sizeof(cases) / sizeof(cases[0]); ++i)
@@ -200,8 +237,8 @@ static void TestRejectedPackets(void)
     size_t request_length = 0U;
     assert(Frame_Encode(packet, sizeof(packet), request, sizeof(request), &request_length));
     HilUsbCdc_OnReceive(request, (uint32_t)request_length);
-    assert(PollProtocol() == HIL_USB_CDC_OK);
-    assert(PollProtocol() == HIL_USB_CDC_OK);
+    PollProtocol();
+    PollProtocol();
 
     PacketHeader response = {PROTOCOL_VERSION, PROTOCOL_KIND_ERROR, cases[i].msg_type, 0x1234U, 1U};
     uint8_t reply[FRAME_MAX_WIRE_SIZE];
@@ -309,7 +346,8 @@ int main(void)
   TestPingAfterReconnect();
   TestMaxPingAndBackpressure();
   TestRejectedPackets();
+  TestTransportSessionsAndFaults();
 
-  puts("PASS: USB transport, PING framing and errors, reply backpressure, reconnect and IRQ restoration");
+  puts("PASS: USB transport and sessions, PING framing and errors, reply backpressure, reconnect and IRQ restoration");
   return 0;
 }

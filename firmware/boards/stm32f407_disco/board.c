@@ -1,8 +1,5 @@
 #include "board.h"
 
-/* Defined in platform/stm32f4/usb/usbd_conf.c. */
-extern PCD_HandleTypeDef hpcd_USB_OTG_FS;
-
 static const uint16_t s_led_pins[] = {
   [BOARD_LED_GREEN] = GPIO_PIN_12,
   [BOARD_LED_ORANGE] = GPIO_PIN_13,
@@ -161,9 +158,4 @@ void PendSV_Handler(void)
 void SysTick_Handler(void)
 {
   HAL_IncTick();
-}
-
-void OTG_FS_IRQHandler(void)
-{
-  HAL_PCD_IRQHandler(&hpcd_USB_OTG_FS);
 }

@@ -7,4 +7,5 @@ typedef struct
 {
   uint8_t dev_state;
 } USBD_HandleTypeDef;
+void UsbDevice_Init(void);
 #endif

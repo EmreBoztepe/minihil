@@ -11,9 +11,10 @@ STM32F407 Discovery, ileride başka kartlar da desteklenecek.
 
 ## Temel kararlar (özet)
 
-- Tek genel firmware. ECU profili (kanal yapılandırması) USB CDC üzerinden **çalışma anında** gönderilir. Profil başına kod üretip derleme yok.
+- Tek genel firmware. ECU profili (kanal yapılandırması) host bağlantısı üzerinden **çalışma anında** gönderilir. Profil başına kod üretip derleme yok.
+- Host bağlantısı varsayılan olarak **UART** (K11): her kartta erişilebilir. Protokol `host_transport.h` üzerinden transport'tan bağımsız. USB CDC, USB device'ı olan kartlarda derleme seçeneği (`MINIHIL_HOST_LINK=usb`).
 - Test yürütme host'ta (Python). Firmware uyaran üretir ve ölçer. Zaman kritik işler (ör. krank simülasyonu) firmware'de kanal tipi veya motor olarak koşar.
-- Bare-metal, RTOS yok. Çevre birimleri çalışma anında **STM32 LL** ile kurulur. ST USB Device lib korunur. Zephyr ve CubeMX kullanılmaz.
+- Bare-metal, RTOS yok. Çevre birimleri çalışma anında **STM32 LL** ile kurulur. ST USB Device lib yalnız USB host bağlantısı seçeneği için korunur. Zephyr ve CubeMX kullanılmaz.
 - Protokol: COBS + CRC-16, ikili ve sürümlü (M1'de `docs/PROTOCOL.md`).
 - Yapılandırma katmanları: `hardware/` → `profiles/` → `testcases/` (YAML). Testler STM32 pin isimlerini değil, yalnız ECU sinyal isimlerini kullanır.
 - Host: Python, `minihil` paketi + PySide6 masaüstü GUI.
@@ -24,12 +25,13 @@ STM32F407 Discovery, ileride başka kartlar da desteklenecek.
 cd firmware
 cmake --preset f407-debug ; cmake --build --preset f407-debug     # firmware
 cmake --build --preset f407-debug --target flash                   # ST-LINK ile yükle
+cmake --preset f407-usb-debug ; cmake --build --preset f407-usb-debug  # USB CDC host bağlantılı build
 cmake --preset host-tests ; cmake --build --preset host-tests ; ctest --preset host-tests
 ```
 
 - Cross derleyici: STM32Cube bundle'ındaki arm-none-eabi-gcc otomatik bulunur ([firmware/cmake/arm-none-eabi.cmake](firmware/cmake/arm-none-eabi.cmake)).
 - Host gcc: WinLibs (winget). Eski açılmış shell'lerde PATH'te görünmeyebilir.
-- Donanım doğrulaması: `python host/tools/usb_cdc_echo_test.py COMx` (kart CN5 üzerinden bağlı).
+- Donanım doğrulaması: `hilctl ping COMx` (3.3 V USB-UART çevirici PA2/PA3'e bağlı, 921600 baud).
 
 ## Kod kuralları
 

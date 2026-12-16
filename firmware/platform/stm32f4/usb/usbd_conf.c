@@ -40,6 +40,14 @@
 /* USER CODE END PV */
 
 PCD_HandleTypeDef hpcd_USB_OTG_FS;
+
+/* Lives with the PCD handle so that UART builds need no USB symbols. */
+void OTG_FS_IRQHandler(void);
+void OTG_FS_IRQHandler(void)
+{
+  HAL_PCD_IRQHandler(&hpcd_USB_OTG_FS);
+}
+
 void Error_Handler(void);
 
 /* External functions --------------------------------------------------------*/

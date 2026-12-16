@@ -12,14 +12,14 @@ elektriksel sinyaller ve ECU'nun kendi protokolleri (UART, CAN) kullanılır, bu
 doküman onları kapsamaz.
 
 ```
-PC (minihil, hilctl, GUI)  ◄── USB CDC (CN5) ──►  miniHIL firmware
+PC (minihil, hilctl, GUI)  ◄── UART (varsayılan) / USB CDC ──►  miniHIL firmware
 ```
 
 ## 2. Katmanlar
 
 | Katman | Görev |
 |---|---|
-| USB CDC | Sanal COM port. Bayt akışı, akış kontrolü (USB NAK). Baud ayarı anlamsızdır |
+| Transport | Bayt akışı. **UART** (varsayılan, her kart): 8N1, akış kontrolü yok, 921600 baud (kartın `BOARD_HOST_UART_BAUD` değeri, F407'de USART2 PA2/PA3). **USB CDC** (seçenek, `MINIHIL_HOST_LINK=usb`): sanal COM port, akış kontrolü USB NAK ile, baud ayarı anlamsız. Protokolün üst katmanları transport'tan bağımsızdır |
 | Çerçeve (frame) | COBS kodlama + `0x00` ayırıcı. Akışı paketlere böler, hatadan sonra yeniden senkronize olur |
 | Paket (packet) | Başlık + payload + CRC-16 |
 | Mesaj | `msg_type` ile seçilen komutlar ve payload yapıları |
@@ -83,8 +83,11 @@ Kontrol değeri: `"123456789"` → `0x29B1`.
 - Firmware istekleri geliş sırasıyla işler ve yanıtları aynı sırayla gönderir. Host aynı
   anda birden fazla istek gönderebilir, yanıtları `seq` ile eşler. M1'deki host kütüphanesi
   basitlik için aynı anda tek istek bekletir.
-- Akış kontrolü USB tarafından sağlanır. Firmware yanıt gönderemediği sürece yeni bayt
-  okumaz, host tarafı bekler. Çerçeve kaybolmaz.
+- Firmware bir yanıtı göndermeyi bitirene kadar yeni bayt işlemez.
+  - **UART:** Akış kontrolü yoktur. Gelen baytlar firmware'de 1 KiB'lık bir halka tamponda
+    bekler. Host'un yanıtını henüz almadığı isteklerin toplam çerçeve boyu 1 KiB'ı
+    geçmemelidir, yoksa baytlar kaybolabilir (yeniden deneme ile kurtarılır).
+  - **USB CDC:** Akış kontrolünü USB sağlar, host tarafı bekler. Çerçeve kaybolmaz.
 - **Host varsayılanları:** yanıt zaman aşımı 100 ms, en çok 3 yeniden deneme. Yeniden
   denemede aynı `seq` kullanılır, öncesinde bir `0x00` gönderilir. Beklenen `seq` ve
   `msg_type` ile gelen ilk geçerli yanıt, önceki bir denemeye ait olsa da kabul edilir.
@@ -198,7 +201,7 @@ Güvenli durumdan çıkış ancak açık bir komutla olur (M2'de kanal komutlar�
 | `0x01` | POWER_ON | Açılış ve reset |
 | `0x02` | HEARTBEAT_TIMEOUT | Watchdog süresi doldu |
 | `0x03` | HOST_REQUEST | `RESET_TO_SAFE` komutu |
-| `0x04` | USB_DISCONNECT | USB yapılandırması düştü (kablo çıktı, host suspend) |
+| `0x04` | LINK_DISCONNECT | Host bağlantısı düştü. Yalnız bağlantı durumunu bilen transport'larda (USB CDC: kablo çıktı, host suspend). UART'ta oluşmaz |
 
 **Watchdog kuralları:**
 
@@ -207,11 +210,11 @@ Güvenli durumdan çıkış ancak açık bir komutla olur (M2'de kanal komutlar�
   döngüsü ayrıca doğrulanmış olur.
 - Süre dolunca güvenli duruma geçilir (`HEARTBEAT_TIMEOUT`) ve watchdog kapanır. Host
   devam etmek için yeniden HEARTBEAT göndermelidir.
-- USB bağlantısı düşünce güvenli duruma geçilir (`USB_DISCONNECT`) ve watchdog kapanır.
+- Transport bağlantının düştüğünü bildirirse (USB CDC) güvenli duruma geçilir (`LINK_DISCONNECT`) ve watchdog kapanır.
 - Host önerisi: `timeout_ms = 1000`, gönderim aralığı ≤ `timeout_ms / 4` (250 ms).
 
-> Host süreci öldürülürse USB bağlantısı açık kalır. Bu durumu yalnız heartbeat
-> zaman aşımı yakalar. M1 kabul kriteri bunu donanımda ölçer.
+> Host süreci öldürülürse USB bağlantısı açık kalır. UART'ta ise kablo çekilse bile
+> firmware bunu bilemez. Bu durumları yalnız heartbeat zaman aşımı yakalar. M1 kabul kriteri bunu donanımda ölçer.
 
 ## 10. Sabitler
 
