@@ -1,6 +1,6 @@
 # minihil — Uygulama Planı ve Milestone'lar
 
-> Durum: v1.3 — 16 Aralık 2026 (K13: kanal modeli)
+> Durum: v1.4 — 17 Aralık 2026 (`hardware/stm32f407_disco.yaml` v0, loopback dokümanı)
 > Projenin mimari kararları ve yol haritası için tek geçerli kaynak bu dokümandır.
 
 ---
@@ -78,7 +78,7 @@ testcases/ecu_x/fan_control.yaml   "COOLANT_TEMP = 90 °C" → "FAN_OUT aktif mi
         │
 profiles/ecu_x.yaml                COOLANT_TEMP → AO1, NTC tablosu (°C → V)
         │                          FAN_OUT      → DI3
-hardware/stm32f407_disco.yaml      AO1 → DAC1_OUT1 (PA4), 0–3.3 V
+hardware/stm32f407_disco.yaml      AO1 → DAC1_OUT1 (PA4), 0–3.0 V
         │                          DI3 → PB1, giriş
 firmware (backend/stm32f4)         PA4 analog mod, DAC kanal 1 enable  ← yalnız burada
 ```
@@ -171,7 +171,7 @@ Kabul:
 - [x] [U] Watchdog: açılışta kapalı, yalnız HEARTBEAT besler, tam süre dolunca tetiklenir (ms sayacı başa dönerken de), `timeout_ms = 0` kapatır, sınırlar 100/10000 ms. `RESET_TO_SAFE` watchdog'a dokunmaz. Sayaçlar doyumlu. USB kopunca `LINK_DISCONNECT` (`test_commands`, `test_hil_usb_cdc`). Host: `test_heartbeat` (16.12.2026)
 - [x] [B] `f407-debug`, `f407-release` (UART) ve `f407-usb-debug` uyarısız derlenir (16.12.2026: UART Debug Flash 8.5 KB / RAM 4.2 KB)
 - [x] [U] `hilctl ping --count N --size S`: değişen payload, yeniden deneme de kayıp sayılır (çıkış kodu 1), nearest-rank p99. `Device` port timeout'unu yalnız açılışta bir kez ayarlar (`test_ping`) (16.12.2026)
-- [ ] [H] UART üzerinden `hilctl ping` PASS (3.3 V USB-UART çevirici, PA2/PA3, 921600 baud). 16.12.2026: ST-LINK VCP (COM3) üzerinden yanıt yok. VCP'nin PA2/PA3'e bağlı olmaması ya da 921600 baud'u desteklememesi olabilir, ayrılmadı. Çevirici ile yapılacak
+- [ ] [H] UART üzerinden `hilctl ping` PASS (3.3 V USB-UART çevirici, PA2/PA3, 921600 baud). 16.12.2026: ST-LINK VCP (COM3) üzerinden yanıt yok. Nedeni UM1472 7.3.3'te: Discovery'de ST-LINK VCP'si STM32F407'nin hiçbir USART'ına bağlı değil (17.12.2026). Çevirici ile yapılacak, bağlantı [LOOPBACK.md](LOOPBACK.md) bölüm 1
 - [x] [H] 10.000 `PING`: kayıp 0, gecikme istatistiği raporlanır. 16.12.2026, **USB CDC** (`f407-usb-debug`, COM6): 32 B → ort. 0.285 / p99 0.384 / maks 0.800 ms; 255 B → ort. 1.441 / p99 1.626 / maks 3.085 ms. İkisinde de 10.000 OK, 0 hata, 0 yeniden deneme, CRC/çerçeve hata sayacı 0. UART ile tekrarı yukarıdaki maddeyle birlikte yapılır
 - [x] [H] Host süreci öldürülünce firmware heartbeat süresi içinde güvenli duruma geçer. 16.12.2026, USB CDC: `hilctl heartbeat --timeout-ms 500` süreci zorla sonlandırıldı, 770 ms sonra durum `POWER_ON` → `HEARTBEAT_TIMEOUT`. `hilctl ping | info | heartbeat` de USB üzerinden kartta PASS
 
@@ -184,9 +184,9 @@ Amaç: Çalışma anında kanal yapılandırma ve ilk loopback ölçümü.
 - [x] `hil_backend.h` arayüzü (pin, gpio, adc, dac): `src/channels/hil_backend.h`. STM32F4 LL backend'i `backend/stm32f4/hil_backend.c` (GPIO, DAC PA4/PA5 tamponlu, ADC1 480 çevrim örnekleme), kartın pin tablosu `Board_HilPinState` ile boards katmanında. Unit testler için kaydeden mock (16.12.2026, [U] [B], donanımda henüz denenmedi)
 - [x] Kanal yöneticisi: `CONFIG_BEGIN` / `CONFIG_CHANNEL` / `CONFIG_COMMIT` (atomik uygula veya reddet), `GET_CONFIG`, `SET`, `READ`, `ENABLE_OUTPUTS`. Güvenli duruma geçişte çıkışlar pasife alınır (K9). `src/channels/channels.c`, en çok 32 kanal; güvenli durum politikası `safe_state.c`'de (16.12.2026, [U])
 - [x] Kanal tipleri: `gpio_out`, `gpio_in`, `dac_out`, `adc_in` (çoklu örnek + ortalama, min/max) (16.12.2026, [U] [B], donanım doğrulaması loopback kabulünde)
-- [ ] `hardware/stm32f407_disco.yaml` v0: kullanılabilir pinler, yetenekler, Discovery üzerindeki rezerve/çakışan pinler (UM1472 şemasına göre doğrulanmış)
+- [x] [`hardware/stm32f407_disco.yaml`](../hardware/stm32f407_disco.yaml) v0: 82 pinin tamamı; yetenek (gpio/adc/dac), ADC/DAC kanalı, P1/P2 header pini, firmware rezervasyonu (build'e göre, `board.c` ile aynı) ve kart üstü bağlantılar `info`/`warn`/`avoid` seviyesiyle. Besleme (VDD ≈ 3.0 V), analog ve host bağlantısı bilgileri. Kaynak: UM1472 Rev 9 ve MB997 E-01 şeması. G-01 revizyonu (WM8904 codec, IIS2DLPC ivmeölçer) doğrulanmadı (17.12.2026). Pydantic şeması M4'te
 - [x] `hilctl configure | set | read | enable` (ham kanal düzeyi). Kanal tanımı komut satırında: `gpio_out:PD0:1:od`, `gpio_in:PD1:up`, `dac_out:PA4:2048`, `adc_in:PA1:32`. Host: `Device.configure/get_config/set/read/enable_outputs`, kanal hata ayrıntısı `DeviceError.index/reason` (16.12.2026, [U])
-- [ ] Loopback kablolaması dokümanı. Aday: DAC PA4 → ADC PA1, DAC PA5 → ADC PC1, GPIO çıkış → GPIO giriş (şemaya göre doğrulanacak)
+- [x] [Loopback kablolaması ve kabul yöntemi](LOOPBACK.md): PA4 → PA1, PA5 → PC1 (kablo), PE7 ↔ PE8 (P1-25/26 jumper başlığı). Hepsi P1'de, iki build'de de serbest. DAC→ADC karşılaştırması sayım üzerinden (oransal, VREF hatasından bağımsız). Güvenli durumda pasiflik karşı girişin pull direnciyle ölçülür (17.12.2026)
 
 Kabul:
 - [x] [U] Kanal yöneticisi mantığı (geçersiz pin/tip reddi, atomik uygulama, güvenli durumda SET reddi, güvenli duruma geçişte çıkışların pasife alınması) mock backend ile: `firmware/tests/test_channels.c`, `host/tests/test_channels.py` (16.12.2026)
@@ -292,10 +292,10 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 
 | Konu | Not |
 |---|---|
-| Discovery üzerindeki kart içi bileşenler | PA4 (audio codec I2S WS), PA5–7 (ivmeölçer SPI), PB6/PB9 (codec I2C), PD12–15 (LED'ler) vb. `hardware/` dosyasında rezerve/uyarılı olarak işaretlenmeli. PA2/PA3 (USART2) host bağlantısına ayrılmıştır. |
-| ADC doğruluğu | Discovery'de VREF+ = VDD (~3.0 V, regülatöre bağlı). Mutlak doğruluk için VREFINT ile kalibrasyon gerekebilir (M2'de değerlendirilir). |
+| Discovery üzerindeki kart içi bileşenler | PA4 (audio codec I2S WS), PA5–7 (ivmeölçer SPI), PB6/PB9 (codec I2C), PD12–15 (LED'ler) vb. `hardware/stm32f407_disco.yaml`'da işaretlendi (17.12.2026). Açık konu: PE0/PE1 ivmeölçerin push-pull kesme çıkışları, firmware bunları reddetmiyor, yalnız host `avoid` ile uyarıyor. PA2/PA3 (USART2) host bağlantısına ayrılmıştır. |
+| ADC doğruluğu | Discovery'de VREF+ = VDDA = VDD ≈ 3.0 V: LD3985M33R (3.3 V) + BAT60J Schottky diyot, yüke göre biraz değişir (MB997 şeması). Loopback kabulü oransal yapılır (DAC ve ADC aynı VREF+). Mutlak doğruluk için VREFINT ile kalibrasyon gerekebilir (M2'de değerlendirilir). |
 | Host bağlantısı hızı | UART 921600 baud ≈ 90 KB/s; en büyük çerçeve (266 B) ≈ 2.9 ms. Komut/yanıt için yeterli, ileride ADC akışı (streaming) için sınır olabilir: o zaman daha yüksek baud (F4'te APB2 üzerindeki USART ile birkaç Mbaud) veya USB build değerlendirilir. µs hassasiyetli işler her durumda firmware'de koşar (K2). F407'de APB1 42 MHz ile 921600 baud'un hatası ≈ %0.9 (tolerans içinde). |
-| Discovery'de host UART bağlantısı | Kart üzerinde USART2'ye bağlı bir USB-seri köprü yok gibi görünüyor. 16.12.2026: ST-LINK VCP'si (COM3) PC'de görünüyor ama UART build'i ona 921600 baud'da yanıt vermedi. Bağlantı yok mu, baud mu desteklenmiyor, UM1472'den doğrulanacak. Varsayılan çözüm: harici 3.3 V USB-UART çevirici (çevirici TX → PA3, RX → PA2, GND). 5 V TTL çevirici kullanılmamalı. |
+| Discovery'de host UART bağlantısı | ST-LINK/V2-A VCP'si STM32F407'nin hiçbir USART'ına bağlı değil (UM1472 7.3.3, 17.12.2026 doğrulandı). COM3'te yanıt alınamamasının nedeni bu. Seçenekler: VCP'yi (U2 pin 12/13) PA2/PA3'e uçan kabloyla bağlamak ya da, varsayılan çözüm olarak, harici 3.3 V USB-UART çevirici (çevirici TX → PA3, RX → PA2, GND). 5 V TTL çevirici kullanılmamalı. |
 | Sinyal seviyeleri | 0–3.3 V ECU için yetersiz. M8'e kadar yalnız loopback ve 3.3 V uyumlu hedeflerle test. |
 | Protokol evrimi | Başlıkta sürüm alanı var. Host, uyumsuz firmware sürümünü bağlantıda reddeder. |
 | CAN host bağlantısı (K12) | Host trafiği asla test edilen ECU'nun CAN bus'ına konmaz: bus yükünü ve ECU davranışını değiştirir, ID'ler çakışabilir. Ayrı CAN çevre birimi (F407'de CAN1/CAN2) ve ayrı bus gerekir. Kartta transceiver, PC'de USB-CAN adaptörü (PCAN, Kvaser, CANable vb.) gerekir. 1 Mbit/s klasik CAN + ISO-TP ile pratikte ≈ 40–60 KB/s, komut/yanıt için yeterli. Bağlantı kopması heartbeat (K9) ile yakalanır. |
@@ -306,8 +306,9 @@ M1 donanım kabulü USB CDC üzerinden yapıldı ve protokol v1 kesinleşti (16.
 kalan tek madde UART transport'unun donanım doğrulaması (3.3 V USB-UART çevirici, PA2/PA3;
 10.000 `PING` UART ile tekrarlanır).
 
-M2'nin firmware ve host kodu yazıldı, unit testleri geçiyor ve iki build de derleniyor
-(16.12.2026). Kartta henüz denenmedi. Sırada: kartta duman testi (`hilctl configure/enable/
-set/read`), `hardware/stm32f407_disco.yaml` v0, loopback kablolama dokümanı ve [H] kabul
-ölçümleri. Not: DAC çıkış tamponu açıkken çıkış yaklaşık 0.2 V … VDDA − 0.2 V aralığındadır.
-0–3.0 V tarama kriteri ölçümden sonra bu aralığa göre güncellenecek.
+M2'nin firmware ve host kodu yazıldı, unit testleri geçiyor, iki build de derleniyor ve kablosuz
+duman testi kartta geçti (16.12.2026). `hardware/stm32f407_disco.yaml` v0 ve loopback dokümanı
+hazır (17.12.2026). M2'de kalan yalnız jumper'lı [H] kabul ölçümleri ([LOOPBACK.md](LOOPBACK.md)
+bölüm 5). Kart elde olmadığı için sırada M3'ün donanımsız kısmı var: prescaler/ARR hesaplayıcı,
+`pwm_out`/`freq_in` protokol eki, mock'lu unit testler ve LL backend ([U] [B]). Kart gelince M1
+UART kabulü, M2 ve M3 [H] ölçümleri birlikte yapılır.

@@ -1,0 +1,185 @@
+# minihil hardware description: STM32F407 Discovery (STM32F407G-DISC1, board MB997).
+#
+# Layer 1 of the configuration (K7): which MCU pins the HIL can use, what each one can do and
+# what the board itself connects to it. Profiles map ECU signals onto these pins; the firmware
+# never reads this file.
+#
+# Format version 0. The pydantic schema and validator come with M4; until then this file is
+# the reference for pin choices, the loopback wiring (docs/LOOPBACK.md) and the GUI pin table.
+#
+# Sources (checked 17.12.2026):
+#   - UM1472 Rev 9 (February 2026): Table 6 (solder bridges, defaults), Table 7 (pin vs board
+#     function, P1/P2 header pins), section 7.3.3 (ST-LINK VCP), Table 9 (board revisions).
+#   - MB997 schematic, revision E-01 (09.04.2020): component values quoted below.
+#   Board revisions B-01 ... E-01 share this pinout. G-01 replaces the audio codec (CS43L22 ->
+#   WM8904) and the accelerometer (LIS3DSH -> IIS2DLPC); its schematic was not available, so
+#   the PA4-PA7, PB6, PB9, PC7, PC10, PC12, PD4, PE0, PE1, PE3 entries are unverified for G-01.
+#
+# Pin entry keys:
+#   caps      what the firmware offers on the pin when it is not reserved (gpio, adc, dac)
+#   adc, dac  ADC1 input and DAC channel behind the pin
+#   header    extension header pin (P1-n, P2-n); null if the pin is not on a header
+#   reserved  the firmware rejects the pin (PIN_RESERVED): always, or only in the uart / usb
+#             host link build. Mirrors s_reserved in firmware/boards/stm32f407_disco/board.c
+#   onboard   what the board connects to the pin; the host warns about it, the firmware does not
+#   level     how the host treats onboard: info (note only), warn (usable, show a warning),
+#             avoid (reject unless forced: an on-board chip drives the pin, or it is unreachable)
+
+format: 0
+
+board:
+  id: stm32f407_disco
+  board_id: 0x0001          # GET_INFO board_id (PROTOCOL.md section 10)
+  name: STM32F407 Discovery (STM32F407G-DISC1, MB997)
+  mcu: STM32F407VGT6
+  package: LQFP100          # ports A-E complete, port H only PH0/PH1; F, G, I not bonded
+
+supply:
+  # 3V rail: LD3985M33R (3.3 V) followed by a BAT60J Schottky diode, so VDD = VDDA = VREF+ is
+  # about 3.0 V and drops slightly with load. JP1 (Idd) must be fitted.
+  vdd_v: 3.0
+
+analog:
+  vref_v: 3.0               # nominal; calibrate against VREFINT or a meter for absolute accuracy
+  adc:
+    bits: 12
+    max_count: 4095
+    sample_cycles: 480      # firmware setting (backend/stm32f4/hil_backend.c)
+  dac:
+    bits: 12
+    max_count: 4095
+    # Output buffer enabled: the output only reaches about 0.2 V ... VDDA - 0.2 V (DS8626).
+    buffered_range_v: [0.2, 2.8]
+
+host_link:
+  uart:
+    usart: USART2
+    tx: PA2                 # board TX -> converter RX
+    rx: PA3                 # converter TX -> board RX
+    baud: 921600
+    # The on-board ST-LINK/V2-A VCP is not connected to any STM32F407 USART (UM1472 7.3.3):
+    # use an external 3.3 V USB-UART converter on P1-14 / P1-13, or fly-wire the VCP.
+  usb:
+    connector: CN5
+    pins: [PA9, PA11, PA12] # VBUS, DM, DP
+
+headers:
+  # Power and ground on the extension headers (UM1472 Table 7).
+  gnd: [P1-1, P1-2, P1-5, P1-23, P1-49, P1-50, P2-1, P2-2, P2-49, P2-50]
+  vdd: [P1-3, P1-4, P2-22]  # MCU supply, after JP1
+  3v: [P2-5, P2-6]          # output only, < 100 mA
+  5v: [P2-3, P2-4]
+  nrst: P1-6
+  boot0: P2-21
+
+pins:
+  # ---- Port A ----
+  PA0:  {caps: [gpio, adc], adc: IN0, header: P1-12, level: warn,
+         onboard: "B1 USER button to 3V (via SB20), 220 kOhm pull-down (R39) and 100 nF to GND: slow edges, analog load"}
+  PA1:  {caps: [gpio, adc], adc: IN1, header: P1-11}
+  PA2:  {caps: [gpio, adc], adc: IN2, header: P1-14, reserved: uart, onboard: "USART2 TX, host link in the UART build"}
+  PA3:  {caps: [gpio, adc], adc: IN3, header: P1-13, reserved: uart, onboard: "USART2 RX, host link in the UART build"}
+  PA4:  {caps: [gpio, adc, dac], adc: IN4, dac: 1, header: P1-16, level: warn,
+         onboard: "Audio codec I2S3_WS (LRCK) and analog input AIN1x; codec held in reset by PD4"}
+  PA5:  {caps: [gpio, adc, dac], adc: IN5, dac: 2, header: P1-15, level: warn,
+         onboard: "Accelerometer SCL/SPC; PE3 high keeps it out of SPI mode, but it sees this pin as I2C SCL"}
+  PA6:  {caps: [gpio, adc], adc: IN6, header: P1-18, level: warn,
+         onboard: "Accelerometer SDO/SA0, an input while PE3 is high (I2C address select)"}
+  PA7:  {caps: [gpio, adc], adc: IN7, header: P1-17, level: warn,
+         onboard: "Accelerometer SDA/SDI; in I2C mode the sensor pulls it low if it decodes its own address"}
+  PA8:  {caps: [gpio], header: P2-43}
+  PA9:  {caps: [gpio], header: P2-44, reserved: usb, level: warn,
+         onboard: "CN5 VBUS: 5 V whenever a cable is in CN5. LD7 transistor base via 47 kOhm (LED lights when high)"}
+  PA10: {caps: [gpio], header: P2-41, level: info, onboard: "CN5 ID pin (USB OTG)"}
+  PA11: {caps: [gpio], header: null, reserved: usb, level: avoid,
+         onboard: "CN5 DM via 22 Ohm and ESD protection; not on the headers"}
+  PA12: {caps: [gpio], header: null, reserved: usb, level: avoid,
+         onboard: "CN5 DP via 22 Ohm and ESD protection; not on the headers"}
+  PA13: {caps: [gpio], header: P2-42, reserved: always, onboard: "SWDIO (ST-LINK)"}
+  PA14: {caps: [gpio], header: P2-39, reserved: always, onboard: "SWCLK (ST-LINK)"}
+  PA15: {caps: [gpio], header: P2-40}
+
+  # ---- Port B ----
+  PB0:  {caps: [gpio, adc], adc: IN8, header: P1-22}
+  PB1:  {caps: [gpio, adc], adc: IN9, header: P1-21}
+  PB2:  {caps: [gpio], header: P1-24, level: warn, onboard: "BOOT1, 10 kOhm pull-up to VDD (R34, SB19 off by default)"}
+  PB3:  {caps: [gpio], header: P2-28, level: info, onboard: "SWO to the ST-LINK and CN2 pin 6 (SB12 on by default)"}
+  PB4:  {caps: [gpio], header: P2-25}
+  PB5:  {caps: [gpio], header: P2-26}
+  PB6:  {caps: [gpio], header: P2-23, level: warn, onboard: "Audio codec I2C1 SCL, 4.7 kOhm pull-up to VDD"}
+  PB7:  {caps: [gpio], header: P2-24}
+  PB8:  {caps: [gpio], header: P2-19}
+  PB9:  {caps: [gpio], header: P2-20, level: warn, onboard: "Audio codec I2C1 SDA, 4.7 kOhm pull-up to VDD"}
+  PB10: {caps: [gpio], header: P1-34, level: warn,
+         onboard: "Microphone CLK input; clocking it wakes the microphone, which then drives PC3"}
+  PB11: {caps: [gpio], header: P1-35}
+  PB12: {caps: [gpio], header: P1-36}
+  PB13: {caps: [gpio], header: P1-37}
+  PB14: {caps: [gpio], header: P1-38}
+  PB15: {caps: [gpio], header: P1-39}
+
+  # ---- Port C ----
+  PC0:  {caps: [gpio, adc], adc: IN10, header: P1-8, reserved: always,
+         onboard: "USB OTG power switch enable (STMPS2141), kept high = off"}
+  PC1:  {caps: [gpio, adc], adc: IN11, header: P1-7}
+  PC2:  {caps: [gpio, adc], adc: IN12, header: P1-10}
+  PC3:  {caps: [gpio, adc], adc: IN13, header: P1-9, level: warn,
+         onboard: "Microphone PDM data output (driven only while PB10 is clocked) and filter to codec AIN4x"}
+  PC4:  {caps: [gpio, adc], adc: IN14, header: P1-20}
+  PC5:  {caps: [gpio, adc], adc: IN15, header: P1-19}
+  PC6:  {caps: [gpio], header: P2-47}
+  PC7:  {caps: [gpio], header: P2-48, level: warn, onboard: "Audio codec MCLK input"}
+  PC8:  {caps: [gpio], header: P2-45}
+  PC9:  {caps: [gpio], header: P2-46}
+  PC10: {caps: [gpio], header: P2-37, level: warn, onboard: "Audio codec SCLK input"}
+  PC11: {caps: [gpio], header: P2-38}
+  PC12: {caps: [gpio], header: P2-35, level: warn, onboard: "Audio codec SDIN input"}
+  # PC13-PC15 sit behind the backup-domain power switch: weak outputs (sink about 3 mA, slow,
+  # one at a time), not for sourcing current. To be confirmed in DS8626 before relying on it.
+  PC13: {caps: [gpio], header: P2-12, level: info, onboard: "Low-drive pin (backup domain)"}
+  PC14: {caps: [gpio], header: P2-9, level: info,
+         onboard: "OSC32_IN; X3 not fitted, SB15 on by default. Low-drive pin (backup domain)"}
+  PC15: {caps: [gpio], header: P2-10, level: info,
+         onboard: "OSC32_OUT; X3 not fitted, SB16 on by default. Low-drive pin (backup domain)"}
+
+  # ---- Port D ----
+  PD0:  {caps: [gpio], header: P2-36}
+  PD1:  {caps: [gpio], header: P2-33}
+  PD2:  {caps: [gpio], header: P2-34}
+  PD3:  {caps: [gpio], header: P2-31}
+  PD4:  {caps: [gpio], header: P2-32, reserved: always, onboard: "Audio codec RESET, held low"}
+  PD5:  {caps: [gpio], header: P2-29, level: warn,
+         onboard: "USB power switch FAULT (open drain), 47 kOhm pull-up and LD8 (620 Ohm) to 3V: reads high, LD8 lights when driven low"}
+  PD6:  {caps: [gpio], header: P2-30}
+  PD7:  {caps: [gpio], header: P2-27}
+  PD8:  {caps: [gpio], header: P1-40}
+  PD9:  {caps: [gpio], header: P1-41}
+  PD10: {caps: [gpio], header: P1-42}
+  PD11: {caps: [gpio], header: P1-43}
+  PD12: {caps: [gpio], header: P1-44, reserved: always, onboard: "LD4 green status LED (510 Ohm)"}
+  PD13: {caps: [gpio], header: P1-45, reserved: always, onboard: "LD3 orange LED: safe state indicator (680 Ohm)"}
+  PD14: {caps: [gpio], header: P1-46, reserved: always, onboard: "LD5 red LED: fault indicator (680 Ohm)"}
+  PD15: {caps: [gpio], header: P1-47, reserved: always, onboard: "LD6 blue LED (680 Ohm)"}
+
+  # ---- Port E ----
+  PE0:  {caps: [gpio], header: P2-17, level: avoid, onboard: "Accelerometer INT1, push-pull output of the sensor"}
+  PE1:  {caps: [gpio], header: P2-18, level: avoid, onboard: "Accelerometer INT2, push-pull output of the sensor"}
+  PE2:  {caps: [gpio], header: P2-15}
+  PE3:  {caps: [gpio], header: P2-16, reserved: always, onboard: "Accelerometer chip select, held high"}
+  PE4:  {caps: [gpio], header: P2-13}
+  PE5:  {caps: [gpio], header: P2-14}
+  PE6:  {caps: [gpio], header: P2-11}
+  PE7:  {caps: [gpio], header: P1-25}
+  PE8:  {caps: [gpio], header: P1-26}
+  PE9:  {caps: [gpio], header: P1-27}
+  PE10: {caps: [gpio], header: P1-28}
+  PE11: {caps: [gpio], header: P1-29}
+  PE12: {caps: [gpio], header: P1-30}
+  PE13: {caps: [gpio], header: P1-31}
+  PE14: {caps: [gpio], header: P1-32}
+  PE15: {caps: [gpio], header: P1-33}
+
+  # ---- Port H ----
+  # P2-7 / P2-8 carry PH0 / PH1 only with SB13/SB14 on; they are off by default (8 MHz X2 fitted).
+  PH0:  {caps: [gpio], header: null, reserved: always, onboard: "HSE 8 MHz crystal X2 (OSC_IN)"}
+  PH1:  {caps: [gpio], header: null, reserved: always, onboard: "HSE 8 MHz crystal X2 (OSC_OUT)"}
