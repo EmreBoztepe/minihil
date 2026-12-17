@@ -13,7 +13,7 @@ Mimari, kararlar ve milestone'lar için: [docs/IMPLEMENTATION_PLAN.md](docs/IMPL
 
 ## Durum
 
-**M1: Protokol v1.** Firmware UART (veya isteğe bağlı USB CDC) üzerinden `PING`, `GET_INFO`, `HEARTBEAT` ve `RESET_TO_SAFE` komutlarını yanıtlıyor, heartbeat watchdog'u ve güvenli durum var. PC tarafında `hilctl ping | info | heartbeat | safe` var. Donanımda henüz denenmedi.
+**M2: Kanal modeli.** Firmware UART (veya isteğe bağlı USB CDC) üzerinden protokol v1 komutlarını ve çalışma anında yapılandırılan `gpio_out`, `gpio_in`, `dac_out`, `adc_in` kanallarını destekliyor. Heartbeat watchdog'u ve güvenli durum var. PC tarafında `hilctl ping | info | heartbeat | safe | configure | set | read | enable` var. M1 kabulü ve M2 duman testi kartta USB CDC ile geçti. UART bağlantısı ve M2 loopback ölçümleri ([docs/LOOPBACK.md](docs/LOOPBACK.md)) donanımda bekliyor.
 
 ## Dizin yapısı
 
@@ -27,6 +27,7 @@ firmware/
   vendor/                   CMSIS, STM32F4 HAL/LL v1.8.5, ST USB Device lib
   tests/                    host unit testleri (mock'larla)
 host/tools/                 PC tarafı doğrulama araçları
+hardware/                   HIL donanım tanımları (YAML): pinler, yetenekler, kart üstü bağlantılar
 docs/                       plan ve tasarım dokümanları
 ```
 
