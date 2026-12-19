@@ -109,7 +109,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 <header class="band">
  <div class="wrap">
   <h1>miniHIL mimari durumu</h1>
-  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. Protokol v1 gözden geçirildi ve kesinleşti. M1'de yalnız UART transport'unun donanım doğrulaması kaldı. M2'nin kanal modeli (K13) kodda: kanal yöneticisi, GPIO/DAC/ADC backend'i ve <code>hilctl configure | set | read | enable</code> unit testlerden geçiyor ve derleniyor, kartta henüz denenmedi.</p>
+  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. Protokol v1 gözden geçirildi ve kesinleşti. UART üzerinden de geçti (921600 baud, harici USB-UART çevirici): 10.000 <code>PING</code> kayıpsız, 32 B'de ort. 1.2 ms. M1 tamamlandı. M2'nin kanal modeli (K13) kodda: kanal yöneticisi, GPIO/DAC/ADC backend'i ve <code>hilctl configure | set | read | enable</code> unit testlerden geçiyor ve derleniyor, kartta henüz denenmedi.</p>
   <div class="figs" id="figs"></div>
   <nav class="scroll"><a href="#mimari">Mimari</a><a href="#milestone">Milestone'lar</a><a href="#sozlesme">Sözleşmeler</a><a href="#katman">Yapılandırma</a><a href="#karar">Kararlar</a></nav>
  </div>
@@ -244,7 +244,7 @@ const M=[
   ['plan','IsoTpLink: ISO 15765-2, akış kontrolü','K12']],f:'firmware/src/app/'},
  {id:'transport',x:360,y:456,w:220,h:54,n:'host_transport',s:'UART DMA · USB CDC',side:'Firmware',items:[
   ['ok','host_transport.h: beklemesiz, oturum kimlikli bayt akışı'],
-  ['ok','host_uart: USART2 PA2/PA3, 921600 8N1, DMA RX + TX'],
+  ['ok','host_uart: USART2 PA2/PA3, 921600 8N1, DMA RX + TX (kartta doğrulandı)'],
   ['ok','rx_ring: dairesel DMA tamponu okuyucu'],
   ['ok','host_usb: USB CDC adaptörü (f407-usb-debug)'],
   ['plan','DMA\'sız kartlar için kesmeli UART','M10'],
@@ -347,8 +347,8 @@ const MS=[
   ['ok','[U] Watchdog, RESET_TO_SAFE, sayaçlar, USB kopunca güvenli durum'],
   ['ok','[B] f407-debug, f407-release, f407-usb-debug uyarısız'],
   ['ok','[U] hilctl ping --count: kayıp, yeniden deneme, p99'],
-  ['plan','[H] UART üzerinden hilctl ping (3.3 V USB-UART, PA2/PA3). ST-LINK VCP yanıt vermedi'],
-  ['ok','[H] 10.000 PING, USB CDC: 0 kayıp, ort. 0.29 ms, p99 0.38 ms (32 B). UART ile tekrar bekliyor'],
+  ['ok','[H] UART üzerinden hilctl ping, info, heartbeat (3.3 V USB-UART, PA2/PA3, 921600)'],
+  ['ok','[H] 10.000 PING, 0 kayıp, 0 CRC/çerçeve hatası. 32 B: USB CDC ort. 0.29 ms, UART ort. 1.20 ms, p99 1.29 ms'],
   ['ok','[H] Host süreci öldürülünce güvenli duruma geçer (USB CDC, 500 ms watchdog)']]},
  {id:'M2',t:'Kanal modeli ve temel kanallar',sub:'GPIO, DAC, ADC',m:['channels','hal','backend','hostlink','core','device','cli'],items:[
   ['ok','Protokol eki: 7 kanal komutu, hata ayrıntısı, SAFE_STATE, CONFIGURED (K13)'],
@@ -494,7 +494,7 @@ function renderStatic(){
  const m2=MS[2].items,m2d=m2.filter(i=>i[0]==='ok').length;
  document.getElementById('figs').innerHTML=[
   [`${c('ok')} ✅`,'modül tamamen kodda'],[`${c('chg')} 🔁`,'modül K12 ile değişecek'],[`${c('plan')} ⏳`,'modülde iş var'],
-  [`${m2d}/${m2.length}`,'M2 maddesi tamam'],['0/3','M2 donanım kriteri (kart bekliyor)']
+  [`${m2d}/${m2.length}`,'M2 maddesi tamam'],['0/3','M2 donanım kriteri (loopback kablosu bekliyor)']
  ].map(([b,s])=>`<div class="fig"><b>${b}</b><span>${s}</span></div>`).join('');
  document.getElementById('contracts').innerHTML=CT.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td>${SY[r[2]]} ${esc(r[3])}</td></tr>`).join('');
  document.getElementById('layers').innerHTML=LY.map((r,i)=>`${i?'<div class="down" aria-hidden="true">↓</div>':''}<div class="layer"><span class="who">${esc(r[2])}</span><b><code>${esc(r[0])}</code></b><span>${esc(r[1])}</span></div>`).join('');
