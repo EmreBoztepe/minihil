@@ -109,7 +109,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 <header class="band">
  <div class="wrap">
   <h1>miniHIL mimari durumu</h1>
-  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. Protokol v1 gözden geçirildi ve kesinleşti. UART üzerinden de geçti (921600 baud, harici USB-UART çevirici): 10.000 <code>PING</code> kayıpsız, 32 B'de ort. 1.2 ms. M1 tamamlandı. M2'nin kanal modeli (K13) kodda: kanal yöneticisi, GPIO/DAC/ADC backend'i ve <code>hilctl configure | set | read | enable</code> unit testlerden geçiyor ve derleniyor, kartta henüz denenmedi.</p>
+  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. Protokol v1 gözden geçirildi ve kesinleşti. UART üzerinden de geçti (921600 baud, harici USB-UART çevirici): 10.000 <code>PING</code> kayıpsız, 32 B'de ort. 1.2 ms. M1 tamamlandı. M2'nin kanal modeli (K13) kodda: kanal yöneticisi, GPIO/DAC/ADC backend'i ve <code>hilctl configure | set | read | enable</code> unit testlerden geçiyor. Loopback kabulü kartta USB CDC ile geçti: DAC→ADC hatası 0.2–2.8 V'ta en çok 8.8 mV, GPIO'da 1000 geçişte 0 hata, güvenli durumda çıkışlar pasif. M2 tamamlandı, sırada M3 var.</p>
   <div class="figs" id="figs"></div>
   <nav class="scroll"><a href="#mimari">Mimari</a><a href="#milestone">Milestone'lar</a><a href="#sozlesme">Sözleşmeler</a><a href="#katman">Yapılandırma</a><a href="#karar">Kararlar</a></nav>
  </div>
@@ -173,7 +173,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 </section>
 
 <footer class="band">
- <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.2 ve kod, son güncelleme: protokol v1 kesinleşti, 16 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
+ <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.6 ve kod, son güncelleme: M2 loopback donanım kabulü, 22 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
 </footer>
 
 <script>
@@ -192,7 +192,7 @@ const M=[
   ['ok','hilctl ping (--baud, varsayılan 921600; --count ile kayıp ve gecikme istatistiği)'],
   ['ok','hilctl info: kart, firmware, protokol sürümü, UID'],
   ['ok','hilctl heartbeat, hilctl safe'],
-  ['ok','hilctl configure | set | read | enable: ham kanal, kartta denenmedi'],
+  ['ok','hilctl configure | set | read | enable: ham kanal, kartta doğrulandı'],
   ['plan','minihil apply <profil>','M4'],
   ['plan','minihil run <test klasörü>','M5'],
   ['plan','hilctl --link serial | can','K12']],f:'host/minihil/cli.py'},
@@ -251,7 +251,7 @@ const M=[
   ['plan','CAN sürücüsü (host\'a ayrılmış bus)','K12']],f:'firmware/platform/stm32f4/host_*.c'},
  {id:'channels',x:640,y:136,w:204,h:54,n:'channels',s:'kanal yöneticisi · tipler',side:'Firmware',items:[
   ['ok','Kanal yöneticisi: hazırlık + atomik commit, en çok 32 kanal'],
-  ['ok','gpio_out, gpio_in, dac_out, adc_in (kartta denenmedi)'],
+  ['ok','gpio_out, gpio_in, dac_out, adc_in (kartta loopback ile doğrulandı)'],
   ['plan','pwm_out, freq_in','M3'],
   ['plan','uart, can (ECU tarafı)','M7'],
   ['plan','spi_dac_out','M8'],
@@ -261,7 +261,7 @@ const M=[
   ['plan','timer','M3'],
   ['plan','uart, can','M7']],f:'firmware/src/channels/hil_backend.h'},
  {id:'backend',x:640,y:350,w:204,h:54,n:'backend/stm32f4',s:'LL, çalışma anında pinmux',side:'Firmware',items:[
-  ['ok','GPIO, ADC1, DAC (PA4/PA5), pin tablosu boards\'ta. Kartta denenmedi'],
+  ['ok','GPIO, ADC1, DAC (PA4/PA5), pin tablosu boards\'ta. Kartta doğrulandı'],
   ['plan','TIM: prescaler/ARR hesabı','M3'],
   ['plan','USART, bxCAN','M7'],
   ['plan','SPI (harici DAC)','M8']],f:'firmware/backend/stm32f4/'},
@@ -317,7 +317,7 @@ const STEPS=[
  {m:['fproto'],s:'ok',t:'protocol: Packet_Parse CRC\'yi, sürümü ve uzunluğu doğrular'},
  {m:['hostlink'],s:'ok',t:'host_link: Dispatch, SET\'i commands.c üzerinden kanal yöneticisine yönlendirir'},
  {m:['channels'],s:'ok',t:'channels: kanal 2 bir dac_out, değer 0–4095 aralığında ve kart güvenli durumda değil. Değilse SAFE_STATE hatası döner'},
- {m:['hal','backend'],s:'ok',t:'hil_backend.h → backend/stm32f4: LL ile DAC yazmacına yazılır, PA4 = 1.85 V (kartta denenmedi)'},
+ {m:['hal','backend'],s:'ok',t:'hil_backend.h → backend/stm32f4: LL ile DAC yazmacına yazılır, PA4 = 1.85 V (DAC yolu kartta loopback ile doğrulandı)'},
  {m:['ecu'],s:'',t:'ECU: sıcaklık girişinde 1.85 V görür, motoru 90 °C sanar'},
  {m:['hostlink','fproto','plink','transport','hlink','hproto','device'],s:'ok',back:1,t:'RESPONSE aynı yoldan döner. Host seq ile eşler, 100 ms içinde gelmezse yeniden dener'},
  {m:['core','hostlink','channels'],s:'ok',hb:1,t:'Arka planda: host en geç 250 ms\'de bir HEARTBEAT gönderir. 1000 ms gelmezse core güvenli duruma geçer ve turuncu LED yanar. Kanal yöneticisi çıkışları kapatır: DAC 0, GPIO high-Z. Yeniden açmak için ENABLE_OUTPUTS gerekir'}
@@ -355,8 +355,8 @@ const MS=[
   ['ok','hil_backend.h: pin, gpio, adc, dac'],['ok','Kanal yöneticisi: CONFIG_BEGIN/CHANNEL/COMMIT (atomik), SET, READ, GET_CONFIG, ENABLE_OUTPUTS'],
   ['ok','gpio_out, gpio_in, dac_out, adc_in (çoklu örnek, ortalama, min/max)'],['ok','hardware/stm32f407_disco.yaml v0, rezerve pinler'],
   ['ok','hilctl configure | set | read | enable'],['ok','Loopback kablolama dokümanı'],
-  ['ok','[U] Kanal yöneticisi mantığı, mock backend (firmware + host)'],['plan','[H] DAC→ADC 0–3.0 V, hata ≤ ±30 mV'],
-  ['plan','[H] GPIO loopback 1000 toggle, hata 0'],['plan','[H] RESET_TO_SAFE sonrası çıkışlar pasif']]},
+  ['ok','[U] Kanal yöneticisi mantığı, mock backend (firmware + host)'],['ok','[H] DAC→ADC 0.2–2.8 V, hata ≤ ±30 mV: ölçülen en çok 8.8 mV. Uçlarda (0 ve 3.0 V) DAC tamponu doyar, sapma ≈ 55 mV'],
+  ['ok','[H] GPIO loopback 1000 toggle, iki yönde hata 0'],['ok','[H] RESET_TO_SAFE ve heartbeat zaman aşımı sonrası çıkışlar pasif']]},
  {id:'M3',t:'Timer kanalları',sub:'PWM üretimi, frekans ölçümü',m:['channels','hal','backend'],items:[
   ['plan','Timer + kanal + AF eşlemesi, prescaler/ARR hesabı'],['plan','pwm_out, freq_in (input capture)'],
   ['plan','Timer paylaşım kuralları hardware/ dosyasında'],['plan','[U] Prescaler/ARR hata tablosu'],
@@ -406,7 +406,7 @@ const LY=[
  ['testcases/ecu_x/fan_control.yaml','"COOLANT_TEMP = 90 °C" → "FAN_OUT aktif mi?"','runner ⏳ M5'],
  ['profiles/ecu_x.yaml','COOLANT_TEMP → AO1, NTC tablosu (°C → V) · FAN_OUT → DI3','config ⏳ M4'],
  ['hardware/stm32f407_disco.yaml','AO1 → DAC1_OUT1 (PA4), 0–3.3 V · DI3 → PB1, giriş','validator ⏳ M2–M4'],
- ['firmware: channels + backend','PA4 analog mod, DAC kanal 1 açık, pin yalnız burada','✅ M2 kodda, kartta denenmedi']
+ ['firmware: channels + backend','PA4 analog mod, DAC kanal 1 açık, pin yalnız burada','✅ M2 kartta doğrulandı']
 ];
 
 const KR=[
@@ -494,7 +494,7 @@ function renderStatic(){
  const m2=MS[2].items,m2d=m2.filter(i=>i[0]==='ok').length;
  document.getElementById('figs').innerHTML=[
   [`${c('ok')} ✅`,'modül tamamen kodda'],[`${c('chg')} 🔁`,'modül K12 ile değişecek'],[`${c('plan')} ⏳`,'modülde iş var'],
-  [`${m2d}/${m2.length}`,'M2 maddesi tamam'],['0/3','M2 donanım kriteri (loopback kablosu bekliyor)']
+  [`${m2d}/${m2.length}`,'M2 maddesi tamam'],['3/3','M2 donanım kriteri geçti']
  ].map(([b,s])=>`<div class="fig"><b>${b}</b><span>${s}</span></div>`).join('');
  document.getElementById('contracts').innerHTML=CT.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td>${SY[r[2]]} ${esc(r[3])}</td></tr>`).join('');
  document.getElementById('layers').innerHTML=LY.map((r,i)=>`${i?'<div class="down" aria-hidden="true">↓</div>':''}<div class="layer"><span class="who">${esc(r[2])}</span><b><code>${esc(r[0])}</code></b><span>${esc(r[1])}</span></div>`).join('');

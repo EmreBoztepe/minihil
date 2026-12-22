@@ -1,6 +1,6 @@
 # minihil — Uygulama Planı ve Milestone'lar
 
-> Durum: v1.5 — 19 Aralık 2026 (M1 tamamlandı: UART donanım kabulü)
+> Durum: v1.6 — 22 Aralık 2026 (M2 tamamlandı: loopback donanım kabulü)
 > Projenin mimari kararları ve yol haritası için tek geçerli kaynak bu dokümandır.
 
 ---
@@ -183,7 +183,7 @@ Not: İlk 10.000 PING denemesinde gecikme ~36 ms çıktı. Sebep host tarafıyd�
 Amaç: Çalışma anında kanal yapılandırma ve ilk loopback ölçümü.
 
 - [x] [Protokol eki](PROTOCOL.md) (bölüm 8.5–8.12): kanal komutları, kanal girdisi, hata ayrıntısı, `SAFE_STATE` hatası, `CONFIGURED` güvenli durum nedeni, GET_INFO `max_channels`. Kararlar K13'te (16.12.2026)
-- [x] `hil_backend.h` arayüzü (pin, gpio, adc, dac): `src/channels/hil_backend.h`. STM32F4 LL backend'i `backend/stm32f4/hil_backend.c` (GPIO, DAC PA4/PA5 tamponlu, ADC1 480 çevrim örnekleme), kartın pin tablosu `Board_HilPinState` ile boards katmanında. Unit testler için kaydeden mock (16.12.2026, [U] [B], donanımda henüz denenmedi)
+- [x] `hil_backend.h` arayüzü (pin, gpio, adc, dac): `src/channels/hil_backend.h`. STM32F4 LL backend'i `backend/stm32f4/hil_backend.c` (GPIO, DAC PA4/PA5 tamponlu, ADC1 480 çevrim örnekleme), kartın pin tablosu `Board_HilPinState` ile boards katmanında. Unit testler için kaydeden mock (16.12.2026, [U] [B]; [H] 22.12.2026 loopback kabulü)
 - [x] Kanal yöneticisi: `CONFIG_BEGIN` / `CONFIG_CHANNEL` / `CONFIG_COMMIT` (atomik uygula veya reddet), `GET_CONFIG`, `SET`, `READ`, `ENABLE_OUTPUTS`. Güvenli duruma geçişte çıkışlar pasife alınır (K9). `src/channels/channels.c`, en çok 32 kanal; güvenli durum politikası `safe_state.c`'de (16.12.2026, [U])
 - [x] Kanal tipleri: `gpio_out`, `gpio_in`, `dac_out`, `adc_in` (çoklu örnek + ortalama, min/max) (16.12.2026, [U] [B], donanım doğrulaması loopback kabulünde)
 - [x] [`hardware/stm32f407_disco.yaml`](../hardware/stm32f407_disco.yaml) v0: 82 pinin tamamı; yetenek (gpio/adc/dac), ADC/DAC kanalı, P1/P2 header pini, firmware rezervasyonu (build'e göre, `board.c` ile aynı) ve kart üstü bağlantılar `info`/`warn`/`avoid` seviyesiyle. Besleme (VDD ≈ 3.0 V), analog ve host bağlantısı bilgileri. Kaynak: UM1472 Rev 9 ve MB997 E-01 şeması. G-01 revizyonu (WM8904 codec, IIS2DLPC ivmeölçer) doğrulanmadı (17.12.2026). Pydantic şeması M4'te
@@ -198,12 +198,15 @@ Kabul:
 > pull-up/pull-down okuması; güvenli durumda `SET` reddi; PE7'de 1000 toggle IDR üzerinden 0 hata
 > (kendi pininden geri okuma, loopback değil); `RESET_TO_SAFE` ve heartbeat zaman aşımında çıkışların
 > high-Z ve DAC'ın 0'a dönmesi; `ENABLE_OUTPUTS` ile başlangıç değerleri; boş yapılandırmada pinlerin
-> analog moda bırakılması. ADC 255 örnek `READ` 6.6 ms (USB gidiş-dönüş dahil). Aşağıdaki kabul
-> maddeleri jumper'lı loopback bekliyor.
+> analog moda bırakılması. ADC 255 örnek `READ` 6.6 ms (USB gidiş-dönüş dahil).
 
-- [H] DAC→ADC 0–3.0 V taramasında, 0.1 V adımlarla, hata ≤ ±30 mV (ilk hedef, ölçüme göre güncellenir)
-- [H] GPIO loopback: 1000 toggle, hata 0
-- [H] `RESET_TO_SAFE` sonrası tüm çıkışların pasif olduğu ölçülerek gösterilir
+Loopback ölçümleri 22.12.2026'da USB CDC (`f407-usb-debug`, COM6) ile, [LOOPBACK.md](LOOPBACK.md)
+bölüm 2'deki kablolamayla yapıldı. Yeniden deneme 0, CRC/çerçeve hatası 0. `hilctl configure | enable | set |
+read | safe` da aynı kablolamayla kartta denendi.
+
+- [x] [H] DAC→ADC taraması, 0.1 V adımlarla: DAC tamponunun doğrusal aralığında (0.2–2.8 V) hata ≤ ±30 mV. Ölçülen en büyük hata PA4→PA1 8.8 mV, PA5→PC1 3.2 mV (64 örnek ortalaması, sayım farkı × 3000/4095). İlk hedef 0–3.0 V'un tamamıydı, uçlarda sağlanmıyor: tampon doyuyor. 0.0 V'ta +56.6 / +54.6 mV (ADC 77 / 75 sayım), 3.0 V'ta −55.2 / −44.7 mV (ADC 4020 / 4034 sayım). 0.1 V ve 2.9 V adımları da ±30 mV içinde. Sonuç: DAC tam 0 V veremez, güvenli durumda da yaklaşık 55 mV kalır. Bu davranış kabul edildi, firmware değişmedi (22.12.2026)
+- [x] [H] GPIO loopback: 1000 toggle, hata 0. PE7→PE8, PE8→PE7 (push-pull) ve PE7→PE8 (open-drain + pull-up), üçünde de 0 hata
+- [x] [H] `RESET_TO_SAFE` sonrası tüm çıkışların pasif olduğu ölçülerek gösterilir. PE7 high-Z: PE8 pull-up ile 0 → 1, pull-down ile 1 → 0. PA4 DAC: ADC 3007 → 77 sayım (tampon alt sınırı), DAC `READ` 0. Heartbeat zaman aşımında (500 ms) aynı sonuçlar, durum `HEARTBEAT_TIMEOUT`
 
 #### M3 — Timer kanalları (PWM üretimi, frekans ölçümü)
 - [ ] Backend: timer + kanal + AF eşlemesi, çalışma anında prescaler/ARR hesabı
@@ -307,9 +310,10 @@ Kabul: Taşınabilir katmanlarda değişiklik gerekmediği diff ile gösterilir.
 M1 tamamlandı: protokol v1 kesinleşti (16.12.2026), donanım kabulü USB CDC (16.12.2026) ve
 UART (19.12.2026, 3.3 V USB-UART çevirici, PA2/PA3, 921600 baud) üzerinden geçti.
 
-M2'nin firmware ve host kodu yazıldı, unit testleri geçiyor, iki build de derleniyor ve kablosuz
-duman testi kartta geçti (16.12.2026). `hardware/stm32f407_disco.yaml` v0 ve loopback dokümanı
-hazır (17.12.2026). M2'de kalan yalnız jumper'lı [H] kabul ölçümleri ([LOOPBACK.md](LOOPBACK.md)
-bölüm 5). Kart ve UART bağlantısı hazır olduğu için sıradaki iş bu ölçümler: PA4 → PA1 ve
-PA5 → PC1 kabloları, PE7 ↔ PE8 jumper'ı. Ardından M3: prescaler/ARR hesaplayıcı, `pwm_out`/`freq_in`
-protokol eki, mock'lu unit testler ve LL backend.
+M2 tamamlandı: kanal modeli ve GPIO/DAC/ADC kanalları unit testlerden geçiyor, jumper'lı loopback
+kabulü kartta USB CDC üzerinden geçti (22.12.2026).
+
+Sıradaki iş M3: prescaler/ARR hesaplayıcı, `pwm_out`/`freq_in` protokol eki, mock'lu unit testler
+ve LL backend. PL2303HXA UART çevirici 22.12.2026'dan beri USB'de tanınmıyor (aygıt tanımlayıcısı
+okunamıyor, iki ayrı USB denetleyicisinde aynı). Yenisi gelene kadar kart testleri USB build
+(`f407-usb-debug`, CN5) ile yapılır.
