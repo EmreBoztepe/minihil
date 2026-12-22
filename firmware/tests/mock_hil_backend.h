@@ -1,6 +1,8 @@
 /* Recording fake of hil_backend.h for unit tests. Pin layout, loosely the
  * Discovery board: ports A-E exist (F and up are absent), PA13, PA14, PC0 and
- * PD12-PD15 are reserved, ADC on PA0-PA7, PB0, PB1, PC0-PC5, DAC on PA4, PA5. */
+ * PD12-PD15 are reserved, ADC on PA0-PA7, PB0, PB1, PC0-PC5, DAC on PA4, PA5.
+ * PWM: PE9, PE11 (timer 1, 168 MHz), PB0, PB1 (timer 3, 84 MHz), PA2 (timer 5).
+ * Capture: PB11 (timer 2), PA0, PA1 (timer 5), all 84 MHz. */
 #ifndef MOCK_HIL_BACKEND_H
 #define MOCK_HIL_BACKEND_H
 
@@ -18,7 +20,9 @@ typedef enum
   MOCK_MODE_INPUT,
   MOCK_MODE_OUTPUT,
   MOCK_MODE_DAC,
-  MOCK_MODE_ADC
+  MOCK_MODE_ADC,
+  MOCK_MODE_PWM,
+  MOCK_MODE_CAPTURE
 } MockMode;
 
 typedef struct
@@ -33,6 +37,8 @@ typedef struct
   uint8_t adc_count;
   uint8_t adc_next;
   bool adc_fail;
+  PwmTiming pwm;
+  CaptureView capture; /* Returned by HilBackend_CaptureView. */
 } MockPin;
 
 void MockBackend_Reset(void);

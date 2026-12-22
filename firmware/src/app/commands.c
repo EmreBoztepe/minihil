@@ -22,7 +22,8 @@ _Static_assert(1U + PROTOCOL_CHANNEL_ENTRIES_MAX * PROTOCOL_CHANNEL_ENTRY_SIZE <
 
 /* Channel types this firmware implements, reported by GET_INFO. */
 static const uint8_t s_channel_types[] = {PROTOCOL_CHANNEL_GPIO_OUT, PROTOCOL_CHANNEL_GPIO_IN,
-                                          PROTOCOL_CHANNEL_DAC_OUT, PROTOCOL_CHANNEL_ADC_IN};
+                                          PROTOCOL_CHANNEL_DAC_OUT, PROTOCOL_CHANNEL_ADC_IN,
+                                          PROTOCOL_CHANNEL_PWM_OUT, PROTOCOL_CHANNEL_FREQ_IN};
 
 static uint8_t Ping(const uint8_t *payload, size_t length, uint8_t *reply, size_t *reply_length)
 {
@@ -112,7 +113,7 @@ static uint8_t HeartbeatCommand(const uint8_t *payload, size_t length, uint8_t *
   return 0U;
 }
 
-/* ---- Channel commands (PROTOCOL.md 8.6-8.12) ---------------------------- */
+/* ---- Channel commands (PROTOCOL.md 8.6-8.13) ---------------------------- */
 
 static uint8_t ConfigChannel(const uint8_t *payload, size_t length, uint8_t *reply, size_t *reply_length)
 {
@@ -173,6 +174,19 @@ static uint8_t Set(const uint8_t *payload, size_t length, uint8_t *reply, size_t
   return ChannelError(Channels_Set(payload[0], value, &fault), &fault, reply, reply_length);
 }
 
+static uint8_t SetPwm(const uint8_t *payload, size_t length, uint8_t *reply, size_t *reply_length)
+{
+  if (length != PROTOCOL_SET_PWM_SIZE)
+  {
+    return PROTOCOL_ERR_BAD_LEN;
+  }
+  ChannelsFault fault;
+  const uint32_t frequency_mhz = (uint32_t)payload[1] | ((uint32_t)payload[2] << 8) |
+                                 ((uint32_t)payload[3] << 16) | ((uint32_t)payload[4] << 24);
+  const uint16_t duty = (uint16_t)(payload[5] | (payload[6] << 8));
+  return ChannelError(Channels_SetPwm(payload[0], frequency_mhz, duty, &fault), &fault, reply, reply_length);
+}
+
 static uint8_t Read(const uint8_t *payload, size_t length, uint8_t *reply, size_t *reply_length)
 {
   if (length != 1U)
@@ -218,6 +232,8 @@ uint8_t Commands_Execute(uint8_t msg_type, const uint8_t *payload, size_t length
       return GetConfig(payload, length, reply, reply_length);
     case PROTOCOL_MSG_SET:
       return Set(payload, length, reply, reply_length);
+    case PROTOCOL_MSG_SET_PWM:
+      return SetPwm(payload, length, reply, reply_length);
     case PROTOCOL_MSG_READ:
       return Read(payload, length, reply, reply_length);
     case PROTOCOL_MSG_ENABLE_OUTPUTS:

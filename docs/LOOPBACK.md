@@ -190,3 +190,26 @@ durumdayken alınır (READ güvenli durumda da çalışır, PROTOCOL.md 8.11).
 - PE0/PE1 ivmeölçerin itme-çekme (push-pull) kesme çıkışlarıdır. Çıkış olarak kullanılmaz.
 - MB997 G-01 revizyonunda codec ve ivmeölçer değişmiştir (WM8904, IIS2DLPC). Bu dokümandaki
   PA4/PA5 notları B-01 … E-01 içindir. Kartın revizyonu alt yüzdeki etikette yazar.
+
+## 7. M3: PWM → frekans ölçümü
+
+M2 kablolarına bir kablo eklenir, diğerleri takılı kalabilir:
+
+| # | Çıkış | Header | Giriş | Header | Bağlantı |
+|---|---|---|---|---|---|
+| W4 | PE9, TIM1 kanal 1 (`pwm_out`) | P1-27 | PB11, TIM2 (`freq_in`) | P1-35 | kablo |
+
+İkisi de P1'in tek numaralı sırasındadır, aralarında üç pin vardır (PE11, PE13, PE15). İki pin de
+kart üstünde hiçbir şeye bağlı değildir ve iki build'de de serbesttir.
+
+```powershell
+hilctl configure COM6 pwm_out:PE9:1000:25 freq_in:PB11
+hilctl enable COM6
+hilctl read COM6 1            # 1000 Hz, duty %25 beklenir
+hilctl pwm COM6 0 50000 10    # 50 kHz, %10
+hilctl safe COM6
+```
+
+**Kabul:** 10 Hz–100 kHz ve %10–%90 duty taramasında frekans hatası < %0.1, duty hatası < 1 yüzde
+puanı. Her adımda yeni değerden sonra `periods + 1` periyot beklenir. Hata, istenen değere göre
+hesaplanır. PE9 ve PB11 aynı kristalden beslenir, bu yüzden kristalin mutlak hatası ölçülmez.

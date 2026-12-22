@@ -11,6 +11,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "capture.h"
+#include "pwm_timing.h"
+
 typedef enum
 {
   HIL_PIN_ABSENT,   /* No such pin on this board. */
@@ -22,6 +25,8 @@ typedef enum
 #define HIL_CAP_GPIO 0x01U
 #define HIL_CAP_ADC 0x02U
 #define HIL_CAP_DAC 0x04U
+#define HIL_CAP_PWM 0x08U
+#define HIL_CAP_FREQ 0x10U
 
 typedef enum
 {
@@ -37,7 +42,7 @@ void HilBackend_Init(void);
 HilPinState HilBackend_PinInfo(uint8_t pin, uint8_t *caps);
 
 /* Gives a pin up: analog mode, no pull (high-Z, lowest leakage). Also stops a
- * DAC channel on the pin. */
+ * DAC, PWM or capture channel on the pin. */
 void HilBackend_Release(uint8_t pin);
 
 /* GPIO input with the given pull. Also the passive state of a GPIO output. */
@@ -58,5 +63,23 @@ void HilBackend_DacWrite(uint8_t pin, uint16_t value);
  * HilBackend_AdcSample returns false if the converter does not finish. */
 void HilBackend_AdcStart(uint8_t pin);
 bool HilBackend_AdcSample(uint8_t pin, uint16_t *value);
+
+/* Timer behind a pin for one use, HIL_CAP_PWM or HIL_CAP_FREQ. Pins that return
+ * the same id share the timer: the channel manager lets PWM pins share one only
+ * at the same frequency and gives a capture its timer alone. */
+uint8_t HilBackend_TimerId(uint8_t pin, uint8_t cap);
+uint32_t HilBackend_TimerClock(uint8_t pin, uint8_t cap); /* Hz, before the prescaler */
+
+/* PWM on a HIL_CAP_PWM pin. Start drives the pin; Write changes a running
+ * output at the next period boundary, without a runt pulse; Stop leaves the pin
+ * high-Z and also accepts a pin that is not running. */
+void HilBackend_PwmStart(uint8_t pin, bool open_drain, const PwmTiming *timing);
+void HilBackend_PwmWrite(uint8_t pin, const PwmTiming *timing);
+void HilBackend_PwmStop(uint8_t pin);
+
+/* Edge capture on a HIL_CAP_FREQ pin: runs from Start, with both edge counts at
+ * 0, until the pin is released. */
+void HilBackend_CaptureStart(uint8_t pin, HilPull pull);
+CaptureView HilBackend_CaptureView(uint8_t pin);
 
 #endif /* HIL_BACKEND_H */

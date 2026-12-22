@@ -1,4 +1,4 @@
-/* Channel manager (K13, PROTOCOL.md 8.5-8.12): the channel list the host sends
+/* Channel manager (K13, K14, PROTOCOL.md 8.5-8.13): the channel list the host sends
  * at runtime, staged and committed atomically, and the channel I/O on top of
  * hil_backend.h. Portable: no HAL/LL calls.
  *
@@ -43,10 +43,16 @@ void Channels_GetEntry(uint8_t index, uint8_t entry[]);
 /* SET: drives an output channel. PROTOCOL_ERR_SAFE_STATE while passive. */
 uint8_t Channels_Set(uint8_t index, uint16_t value, ChannelsFault *fault);
 
-/* READ: writes the type-specific response to reply (at most 6 bytes). */
+/* SET_PWM: new frequency and duty of a pwm_out channel, applied together. */
+uint8_t Channels_SetPwm(uint8_t index, uint32_t frequency_mhz, uint16_t duty, ChannelsFault *fault);
+
+/* READ: writes the type-specific response to reply (at most 18 bytes). */
 uint8_t Channels_Read(uint8_t index, uint8_t *reply, size_t *reply_length, ChannelsFault *fault);
 
-/* Safe state: GPIO outputs high-Z, DAC 0. Inputs are left as they are. */
+/* Watches the frequency inputs for a lost signal. Call from the main loop. */
+void Channels_Process(void);
+
+/* Safe state: GPIO and PWM outputs high-Z, DAC 0. Inputs are left as they are. */
 void Channels_Passivate(void);
 
 /* Leaves the safe state: outputs driven with their configured initial values. */

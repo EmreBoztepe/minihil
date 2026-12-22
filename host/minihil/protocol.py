@@ -2,7 +2,7 @@
 
 from binascii import crc_hqx
 from dataclasses import dataclass
-from struct import Struct, pack
+from struct import Struct, pack, unpack
 
 VERSION = 1
 REQUEST = 0x01
@@ -19,6 +19,7 @@ GET_CONFIG = 0x13
 SET = 0x14
 READ = 0x15
 ENABLE_OUTPUTS = 0x16
+SET_PWM = 0x17
 
 # HEARTBEAT timeout_ms: 0 switches the watchdog off, otherwise this range.
 HEARTBEAT_MIN_TIMEOUT_MS = 100
@@ -58,9 +59,19 @@ GPIO_OUT = 0x01
 GPIO_IN = 0x02
 DAC_OUT = 0x03
 ADC_IN = 0x04
-CHANNEL_TYPE_NAMES = {GPIO_OUT: "gpio_out", GPIO_IN: "gpio_in", DAC_OUT: "dac_out", ADC_IN: "adc_in"}
+PWM_OUT = 0x05
+FREQ_IN = 0x06
+CHANNEL_TYPE_NAMES = {GPIO_OUT: "gpio_out", GPIO_IN: "gpio_in", DAC_OUT: "dac_out", ADC_IN: "adc_in",
+                      PWM_OUT: "pwm_out", FREQ_IN: "freq_in"}
 PULL_NAMES = ("none", "up", "down")
 ANALOG_MAX = 4095
+# pwm_out: frequency in mHz and duty in 0.01 % steps on the wire.
+PWM_MIN_HZ = 1.0
+PWM_MAX_HZ = 100_000.0
+DUTY_MAX = 10000
+FREQ_MAX_PERIODS = 64
+FREQ_MIN_TIMEOUT_MS = 10
+FREQ_MAX_TIMEOUT_MS = 10000
 CHANNEL_ENTRY_SIZE = 12
 CHANNEL_PARAMS_SIZE = 8
 # Most channel entries in one CONFIG_CHANNEL request or GET_CONFIG response.
@@ -78,6 +89,7 @@ CHANNEL_REASON_NAMES = {
     0x08: "MISSING_CHANNEL",
     0x09: "WRONG_TYPE",
     0x0A: "BAD_VALUE",
+    0x0B: "TIMER_CONFLICT",
 }
 
 _HEADER = Struct("<BBBHB")
@@ -180,6 +192,15 @@ def pin_name(code: int) -> str:
     return f"P{_PORTS[port]}{number}" if port < len(_PORTS) else f"0x{code:02X}"
 
 
+def pwm_wire_values(frequency_hz: float, duty_percent: float) -> tuple[int, int]:
+    """Wire form of a PWM setting: frequency in mHz, duty in 0.01 % steps."""
+    if not PWM_MIN_HZ <= frequency_hz <= PWM_MAX_HZ:
+        raise ValueError(f"frequency must be {PWM_MIN_HZ:g}..{PWM_MAX_HZ:g} Hz, got {frequency_hz:g}")
+    if not 0 <= duty_percent <= 100:
+        raise ValueError(f"duty must be 0..100 %, got {duty_percent:g}")
+    return round(frequency_hz * 1000), round(duty_percent * 100)
+
+
 @dataclass(frozen=True)
 class Channel:
     """One channel entry, docs/PROTOCOL.md section 8.5. Values are raw counts."""
@@ -205,13 +226,23 @@ class Channel:
     def adc_in(cls, index: int, pin: int, samples: int = 16) -> "Channel":
         return cls(index, ADC_IN, pin, bytes([samples]).ljust(CHANNEL_PARAMS_SIZE, b"\0"))
 
+    @classmethod
+    def pwm_out(cls, index: int, pin: int, frequency_hz: float, duty_percent: float = 0.0,
+                open_drain: bool = False) -> "Channel":
+        return cls(index, PWM_OUT, pin, pack("<IHBx", *pwm_wire_values(frequency_hz, duty_percent), int(open_drain)))
+
+    @classmethod
+    def freq_in(cls, index: int, pin: int, pull: int = 0, periods: int = 16, timeout_ms: int = 1000) -> "Channel":
+        """periods: averaged at most. timeout_ms: without a rising edge for this long there is no signal."""
+        return cls(index, FREQ_IN, pin, pack("<BBH4x", pull, periods, timeout_ms))
+
     @property
     def type_name(self) -> str:
         return CHANNEL_TYPE_NAMES.get(self.type, f"0x{self.type:02X}")
 
     @property
     def is_output(self) -> bool:
-        return self.type in (GPIO_OUT, DAC_OUT)
+        return self.type in (GPIO_OUT, DAC_OUT, PWM_OUT)
 
     def describe(self) -> str:
         p = self.params
@@ -223,6 +254,13 @@ class Channel:
             detail = f"initial {p[0] | p[1] << 8}"
         elif self.type == ADC_IN:
             detail = f"{p[0]} samples"
+        elif self.type == PWM_OUT:
+            mhz, duty, drive = unpack("<IHB", p[:7])
+            detail = f"{'open-drain' if drive else 'push-pull'}, initial {mhz / 1000:.10g} Hz, {duty / 100:g} %"
+        elif self.type == FREQ_IN:
+            pull, periods, timeout_ms = unpack("<BBH", p[:4])
+            pull_name = PULL_NAMES[pull] if pull < len(PULL_NAMES) else pull
+            detail = f"pull {pull_name}, {periods} periods, timeout {timeout_ms} ms"
         else:
             detail = f"params {p.hex()}"
         return f"{self.index:3}  {self.type_name:<9} {pin_name(self.pin):<5} {detail}"
@@ -259,6 +297,71 @@ class AdcReading:
         if len(payload) < _ADC.size:
             raise ValueError(f"ADC READ response has {len(payload)} bytes, expected at least {_ADC.size}")
         return cls(*_ADC.unpack_from(payload))
+
+
+_PWM = Struct("<III")
+_FREQ = Struct("<IBIIIB")
+
+
+@dataclass(frozen=True)
+class PwmReading:
+    """READ response of a pwm_out channel: the timer settings really in use."""
+
+    clock_hz: int
+    period_ticks: int
+    high_ticks: int
+
+    @property
+    def running(self) -> bool:
+        return self.period_ticks != 0
+
+    @property
+    def frequency_hz(self) -> float | None:
+        """None while the output is stopped (safe state)."""
+        return self.clock_hz / self.period_ticks if self.running else None
+
+    @property
+    def duty_percent(self) -> float | None:
+        return 100 * self.high_ticks / self.period_ticks if self.running else None
+
+    @classmethod
+    def parse(cls, payload: bytes) -> "PwmReading":
+        if len(payload) < _PWM.size:
+            raise ValueError(f"PWM READ response has {len(payload)} bytes, expected at least {_PWM.size}")
+        return cls(*_PWM.unpack_from(payload))
+
+
+@dataclass(frozen=True)
+class FreqReading:
+    """READ response of a freq_in channel. periods 0: no signal, level tells where the pin rests."""
+
+    clock_hz: int
+    periods: int
+    ticks: int
+    high_ticks: int
+    pulses: int  # rising edges since the configuration, wraps at 2^32
+    level: int
+
+    @property
+    def has_signal(self) -> bool:
+        return self.periods != 0
+
+    @property
+    def frequency_hz(self) -> float | None:
+        return self.clock_hz * self.periods / self.ticks if self.has_signal else None
+
+    @property
+    def duty_percent(self) -> float | None:
+        return 100 * self.high_ticks / self.ticks if self.has_signal else None
+
+    @classmethod
+    def parse(cls, payload: bytes) -> "FreqReading":
+        if len(payload) < _FREQ.size:
+            raise ValueError(f"Frequency READ response has {len(payload)} bytes, expected at least {_FREQ.size}")
+        reading = cls(*_FREQ.unpack_from(payload))
+        if reading.periods and not reading.ticks:
+            raise ValueError("Frequency READ response has periods without a length")
+        return reading
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,8 @@ from time import perf_counter, sleep
 import serial
 
 from .device import Device, DeviceError
-from .protocol import ANALOG_MAX, PULL_NAMES, AdcReading, Channel
+from .protocol import ANALOG_MAX, FREQ_MAX_PERIODS, FREQ_MAX_TIMEOUT_MS, FREQ_MIN_TIMEOUT_MS, PULL_NAMES
+from .protocol import AdcReading, Channel, FreqReading, PwmReading
 from .protocol import CHANNEL_TYPE_NAMES, DeviceInfo, HeartbeatStatus, parse_pin, pin_name
 
 # Must match BOARD_HOST_UART_BAUD in the firmware's board.h. A USB CDC link ignores it.
@@ -107,7 +108,8 @@ def _safe(device: Device, args: argparse.Namespace) -> None:
 
 CHANNEL_SPEC_HELP = (
     "Channels in order, numbered from 0: gpio_out:PIN[:0|1][:od]  gpio_in:PIN[:none|up|down]  "
-    "dac_out:PIN[:COUNTS]  adc_in:PIN[:SAMPLES]. Example: gpio_out:PD0:1 adc_in:PA1:32"
+    "dac_out:PIN[:COUNTS]  adc_in:PIN[:SAMPLES]  pwm_out:PIN:HZ[:DUTY_PERCENT][:od]  "
+    "freq_in:PIN[:none|up|down][:PERIODS[:TIMEOUT_MS]]. Example: gpio_out:PD0:1 pwm_out:PE9:1000:25"
 )
 
 
@@ -115,6 +117,13 @@ def _number(text: str, low: int, high: int, what: str) -> int:
     if not text.isdigit() or not low <= int(text) <= high:
         raise ValueError(f"{what} must be {low}..{high}, got {text!r}")
     return int(text)
+
+
+def _decimal(text: str, what: str) -> float:
+    try:
+        return float(text)
+    except ValueError:
+        raise ValueError(f"{what} must be a number, got {text!r}") from None
 
 
 def parse_channel(index: int, spec: str) -> Channel:
@@ -140,6 +149,21 @@ def parse_channel(index: int, spec: str) -> Channel:
             return Channel.dac_out(index, pin, initial)
         if type_name == "adc_in" and len(options) <= 1:
             return Channel.adc_in(index, pin, _number(options[0], 1, 255, "samples") if options else 16)
+        if type_name == "pwm_out" and len(options) <= 3:
+            open_drain = options[-1:] == ["od"]
+            numbers = options[:-1] if open_drain else options
+            if not numbers:
+                raise ValueError("missing frequency in Hz")
+            if len(numbers) <= 2:
+                duty = _decimal(numbers[1], "duty") if len(numbers) == 2 else 0.0
+                return Channel.pwm_out(index, pin, _decimal(numbers[0], "frequency"), duty, open_drain)
+        if type_name == "freq_in" and len(options) <= 3:
+            pull = options.pop(0) if options and options[0] in PULL_NAMES else "none"
+            if len(options) <= 2:
+                periods = _number(options[0], 1, FREQ_MAX_PERIODS, "periods") if options else 16
+                timeout_ms = (_number(options[1], FREQ_MIN_TIMEOUT_MS, FREQ_MAX_TIMEOUT_MS, "timeout_ms")
+                              if len(options) == 2 else 1000)
+                return Channel.freq_in(index, pin, PULL_NAMES.index(pull), periods, timeout_ms)
     except ValueError as error:
         raise ValueError(f"Channel {index} {spec!r}: {error}") from None
     if type_name not in CHANNEL_TYPE_NAMES.values():
@@ -147,10 +171,18 @@ def parse_channel(index: int, spec: str) -> Channel:
     raise ValueError(f"Channel {index} {spec!r}: too many options")
 
 
-def format_reading(channel: Channel, value: int | AdcReading) -> str:
+def format_reading(channel: Channel, value: int | AdcReading | PwmReading | FreqReading) -> str:
     head = f"ch {channel.index} {channel.type_name} {pin_name(channel.pin)}:"
     if isinstance(value, AdcReading):
         return f"{head} mean {value.mean:.2f}  min {value.min}  max {value.max}"
+    if isinstance(value, PwmReading):
+        if not value.running:
+            return f"{head} stopped"
+        return f"{head} {value.frequency_hz:.10g} Hz  duty {value.duty_percent:.3f} %"
+    if isinstance(value, FreqReading):
+        measured = (f"{value.frequency_hz:.10g} Hz  duty {value.duty_percent:.3f} %  ({value.periods} periods)"
+                    if value.has_signal else f"no signal, level {value.level}")
+        return f"{head} {measured}  pulses {value.pulses}"
     return f"{head} {value}"
 
 
@@ -177,6 +209,12 @@ def _channel(device: Device, index: int) -> Channel:
 def _set(device: Device, args: argparse.Namespace) -> None:
     device.set(args.index, args.value)
     print(f"ch {args.index} = {args.value}")
+
+
+def _pwm(device: Device, args: argparse.Namespace) -> None:
+    device.set_pwm(args.index, args.frequency, args.duty)
+    channel = _channel(device, args.index)
+    print(format_reading(channel, device.read(channel)))
 
 
 def _read(device: Device, args: argparse.Namespace) -> None:
@@ -229,15 +267,21 @@ def main(argv: list[str] | None = None) -> int:
         "configure", parents=[link], help="Set up the device's channels, or show them",
         description="Without channels, show the applied configuration. With channels, replace it atomically. "
                     "Outputs then stay passive until 'hilctl enable'. " + CHANNEL_SPEC_HELP,
-        epilog="Pins are MCU pins (PA0..PH15). Values are raw 12-bit counts.")
+        epilog="Pins are MCU pins (PA0..PH15). DAC and ADC values are raw 12-bit counts.")
     configure.add_argument("channels", nargs="*", metavar="TYPE:PIN[:OPTION]", help="Channel specs, in index order")
     configure.add_argument("--clear", action="store_true", help="Remove every channel")
     configure.set_defaults(run=_configure)
     set_ = commands.add_parser("set", parents=[link], help="Drive an output channel (raw value)",
-                               description="gpio_out: 0 or 1. dac_out: 0..4095 counts.")
+                               description="gpio_out: 0 or 1. dac_out: 0..4095 counts. pwm_out: duty 0..10000 (0.01 %%).")
     set_.add_argument("index", type=int, help="Channel number")
-    set_.add_argument("value", type=int, help="Value: 0/1 for gpio_out, 0..4095 for dac_out")
+    set_.add_argument("value", type=int, help="Value: 0/1 for gpio_out, 0..4095 for dac_out, 0..10000 for pwm_out")
     set_.set_defaults(run=_set)
+    pwm = commands.add_parser("pwm", parents=[link], help="Change frequency and duty of a pwm_out channel",
+                              description="Both values take effect at the next PWM period. Prints what the timer reached.")
+    pwm.add_argument("index", type=int, help="Channel number")
+    pwm.add_argument("frequency", type=float, help="Frequency in Hz, 1..100000")
+    pwm.add_argument("duty", type=float, help="Duty in percent, 0..100 (share of the period the pin is high)")
+    pwm.set_defaults(run=_pwm)
     read = commands.add_parser("read", parents=[link], help="Read a channel (raw value)")
     read.add_argument("index", type=int, help="Channel number")
     read.add_argument("--count", type=int, default=1, help="Read this many times (default 1, 0 = until Ctrl+C)")

@@ -1,4 +1,4 @@
-/* Channel commands (PROTOCOL.md 8.5-8.12) through Commands_Execute: the channel
+/* Channel commands (PROTOCOL.md 8.5-8.13) through Commands_Execute: the channel
  * manager, the safe state hooks and the error detail, on the mock backend. */
 #include <assert.h>
 #include <stdio.h>
@@ -15,15 +15,20 @@
 #include "safe_state.h"
 
 /* Pin codes used below. */
+#define PA0 0x00U
 #define PA1 0x01U
+#define PA2 0x02U
 #define PA4 0x04U
 #define PA5 0x05U
 #define PA13 0x0DU
 #define PB0 0x10U
+#define PB11 0x1BU
 #define PC1 0x21U
 #define PD0 0x30U
 #define PD1 0x31U
 #define PE7 0x47U
+#define PE9 0x49U
+#define PE11 0x4BU
 #define PF0 0x50U
 
 static uint32_t s_now_ms;
@@ -104,6 +109,44 @@ static uint16_t ReplyU16(size_t offset)
   return (uint16_t)(s_reply[offset] | (s_reply[offset + 1U] << 8));
 }
 
+static uint32_t ReplyU32(size_t offset)
+{
+  return (uint32_t)ReplyU16(offset) | ((uint32_t)ReplyU16(offset + 2U) << 16);
+}
+
+static void PwmEntry(uint8_t *out, uint8_t index, uint8_t pin, uint32_t mhz, uint16_t duty, uint8_t drive)
+{
+  Entry(out, index, PROTOCOL_CHANNEL_PWM_OUT, pin, (uint8_t)mhz, (uint8_t)(mhz >> 8));
+  out[6] = (uint8_t)(mhz >> 16);
+  out[7] = (uint8_t)(mhz >> 24);
+  out[8] = (uint8_t)duty;
+  out[9] = (uint8_t)(duty >> 8);
+  out[10] = drive;
+}
+
+static uint8_t StagePwm(uint8_t index, uint8_t pin, uint32_t mhz, uint16_t duty, uint8_t drive)
+{
+  uint8_t entry[PROTOCOL_CHANNEL_ENTRY_SIZE];
+  PwmEntry(entry, index, pin, mhz, duty, drive);
+  return Run(PROTOCOL_MSG_CONFIG_CHANNEL, entry, sizeof(entry));
+}
+
+static uint8_t StageFreq(uint8_t index, uint8_t pin, uint8_t pull, uint8_t periods, uint16_t timeout_ms)
+{
+  uint8_t entry[PROTOCOL_CHANNEL_ENTRY_SIZE];
+  Entry(entry, index, PROTOCOL_CHANNEL_FREQ_IN, pin, pull, periods);
+  entry[6] = (uint8_t)timeout_ms;
+  entry[7] = (uint8_t)(timeout_ms >> 8);
+  return Run(PROTOCOL_MSG_CONFIG_CHANNEL, entry, sizeof(entry));
+}
+
+static uint8_t SetPwm(uint8_t index, uint32_t mhz, uint16_t duty)
+{
+  const uint8_t request[7] = {index, (uint8_t)mhz, (uint8_t)(mhz >> 8), (uint8_t)(mhz >> 16), (uint8_t)(mhz >> 24),
+                              (uint8_t)duty, (uint8_t)(duty >> 8)};
+  return Run(PROTOCOL_MSG_SET_PWM, request, sizeof(request));
+}
+
 static void Reset(void)
 {
   MockBackend_Reset();
@@ -135,8 +178,8 @@ static void TestGetInfoListsChannelTypes(void)
 {
   Reset();
   assert(Run(PROTOCOL_MSG_GET_INFO, NULL, 0U) == 0U);
-  assert(s_reply_length == PROTOCOL_GET_INFO_SIZE + 4U + 1U);
-  static const uint8_t tail[] = {4U, 0x01, 0x02, 0x03, 0x04, CHANNELS_MAX};
+  assert(s_reply_length == PROTOCOL_GET_INFO_SIZE + 6U + 1U);
+  static const uint8_t tail[] = {6U, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, CHANNELS_MAX};
   assert(memcmp(&s_reply[PROTOCOL_GET_INFO_SIZE - 1U], tail, sizeof(tail)) == 0);
 }
 
@@ -145,7 +188,7 @@ static void TestEntryValidation(void)
   Reset();
   ExpectFault(Stage1(CHANNELS_MAX, PROTOCOL_CHANNEL_GPIO_IN, PD0, 0U, 0U), CHANNELS_MAX, PROTOCOL_CH_BAD_INDEX);
   ExpectFault(Stage1(1U, 0x00U, PD0, 0U, 0U), 1U, PROTOCOL_CH_BAD_TYPE);
-  ExpectFault(Stage1(1U, 0x05U, PD0, 0U, 0U), 1U, PROTOCOL_CH_BAD_TYPE);
+  ExpectFault(Stage1(1U, 0x07U, PD0, 0U, 0U), 1U, PROTOCOL_CH_BAD_TYPE);
   ExpectFault(Stage1(2U, PROTOCOL_CHANNEL_GPIO_IN, PF0, 0U, 0U), 2U, PROTOCOL_CH_BAD_PIN);
   ExpectFault(Stage1(2U, PROTOCOL_CHANNEL_GPIO_IN, 0xFFU, 0U, 0U), 2U, PROTOCOL_CH_BAD_PIN);
   ExpectFault(Stage1(3U, PROTOCOL_CHANNEL_GPIO_OUT, PA13, 0U, 0U), 3U, PROTOCOL_CH_PIN_RESERVED);
@@ -413,6 +456,179 @@ static void TestRead(void)
   assert(s_reply_length == 0U);
 }
 
+static void TestTimerEntryValidation(void)
+{
+  Reset();
+  assert(StagePwm(0U, PE9, 1000U, 0U, 0U) == 0U);
+  assert(StagePwm(0U, PE9, 100000000U, 10000U, 1U) == 0U);
+  ExpectFault(StagePwm(1U, PE9, 999U, 0U, 0U), 1U, PROTOCOL_CH_BAD_PARAM);
+  ExpectFault(StagePwm(1U, PE9, 100000001U, 0U, 0U), 1U, PROTOCOL_CH_BAD_PARAM);
+  ExpectFault(StagePwm(1U, PE9, 1000U, 10001U, 0U), 1U, PROTOCOL_CH_BAD_PARAM);
+  ExpectFault(StagePwm(1U, PE9, 1000U, 0U, 2U), 1U, PROTOCOL_CH_BAD_PARAM);
+  uint8_t entry[PROTOCOL_CHANNEL_ENTRY_SIZE];
+  PwmEntry(entry, 1U, PE9, 1000U, 0U, 0U);
+  entry[11] = 1U;
+  ExpectFault(Run(PROTOCOL_MSG_CONFIG_CHANNEL, entry, sizeof(entry)), 1U, PROTOCOL_CH_BAD_PARAM);
+  ExpectFault(StagePwm(1U, PD0, 1000U, 0U, 0U), 1U, PROTOCOL_CH_PIN_NOT_CAPABLE);
+
+  assert(StageFreq(0U, PB11, HIL_PULL_DOWN, 64U, 10000U) == 0U);
+  assert(StageFreq(0U, PB11, HIL_PULL_NONE, 1U, 10U) == 0U);
+  ExpectFault(StageFreq(2U, PB11, 3U, 1U, 10U), 2U, PROTOCOL_CH_BAD_PARAM);
+  ExpectFault(StageFreq(2U, PB11, 0U, 0U, 10U), 2U, PROTOCOL_CH_BAD_PARAM);
+  ExpectFault(StageFreq(2U, PB11, 0U, 65U, 10U), 2U, PROTOCOL_CH_BAD_PARAM);
+  ExpectFault(StageFreq(2U, PB11, 0U, 1U, 9U), 2U, PROTOCOL_CH_BAD_PARAM);
+  ExpectFault(StageFreq(2U, PB11, 0U, 1U, 10001U), 2U, PROTOCOL_CH_BAD_PARAM);
+  ExpectFault(StageFreq(2U, PE9, 0U, 1U, 10U), 2U, PROTOCOL_CH_PIN_NOT_CAPABLE);
+  assert(MockBackend_Writes() == 0U);
+}
+
+static void TestTimerConflicts(void)
+{
+  /* One timer, one frequency; duty and drive are free. */
+  Reset();
+  assert(StagePwm(0U, PE9, 1000000U, 2500U, 0U) == 0U);
+  assert(StagePwm(1U, PE11, 1000001U, 2500U, 0U) == 0U);
+  ExpectFault(Commit(2U), 1U, PROTOCOL_CH_TIMER_CONFLICT);
+  assert(MockBackend_Writes() == 0U);
+  assert(StagePwm(1U, PE11, 1000000U, 7500U, 1U) == 0U);
+  assert(Commit(2U) == 0U);
+
+  /* Another timer runs at its own frequency. */
+  assert(StagePwm(2U, PB0, 50000U, 5000U, 0U) == 0U);
+  assert(Commit(3U) == 0U);
+
+  /* A frequency input has its timer alone, against either type. */
+  assert(StageFreq(3U, PA1, 0U, 1U, 100U) == 0U);
+  assert(StageFreq(4U, PA0, 0U, 1U, 100U) == 0U);
+  ExpectFault(Commit(5U), 4U, PROTOCOL_CH_TIMER_CONFLICT);
+  assert(StagePwm(4U, PA2, 1000000U, 5000U, 0U) == 0U);
+  ExpectFault(Commit(5U), 4U, PROTOCOL_CH_TIMER_CONFLICT);
+  assert(StageFreq(4U, PB11, 0U, 1U, 100U) == 0U);
+  assert(Commit(5U) == 0U);
+
+  /* The pin check comes first, and other types never conflict on a timer. */
+  assert(StagePwm(4U, PE9, 5000U, 0U, 0U) == 0U);
+  ExpectFault(Commit(5U), 4U, PROTOCOL_CH_PIN_IN_USE);
+  assert(Stage1(4U, PROTOCOL_CHANNEL_ADC_IN, PA0, 1U, 0U) == 0U);
+  assert(Commit(5U) == 0U);
+
+  /* At run time: a shared timer keeps its frequency, its duties stay free. */
+  assert(Enable() == 0U);
+  ExpectFault(SetPwm(1U, 2000000U, 5000U), 1U, PROTOCOL_CH_TIMER_CONFLICT);
+  assert(MockBackend_Pin(PE11)->pwm.compare * 4U == MockBackend_Pin(PE11)->pwm.period * 3U);
+  assert(SetPwm(1U, 1000000U, 5000U) == 0U);
+  assert(MockBackend_Pin(PE11)->pwm.compare * 2U == MockBackend_Pin(PE11)->pwm.period);
+  assert(SetPwm(2U, 2000000U, 5000U) == 0U); /* Alone on timer 3. */
+  assert(SetPwm(2U, 3000000U, 5000U) == 0U);
+}
+
+static void ExpectPwmRead(uint8_t index, uint32_t clock_hz, uint32_t period, uint32_t high)
+{
+  assert(Read(index) == 0U);
+  assert(s_reply_length == 12U);
+  assert((ReplyU32(0U) == clock_hz) && (ReplyU32(4U) == period) && (ReplyU32(8U) == high));
+}
+
+static void TestPwm(void)
+{
+  Reset();
+  assert(StagePwm(0U, PE9, 1000000U, 2500U, 1U) == 0U); /* 1 kHz, 25 % */
+  assert(Stage1(1U, PROTOCOL_CHANNEL_DAC_OUT, PA4, 0U, 0U) == 0U);
+  assert(Commit(2U) == 0U);
+  const MockPin *pin = MockBackend_Pin(PE9);
+  assert((pin->mode == MOCK_MODE_INPUT) && (pin->pull == HIL_PULL_NONE)); /* Passive. */
+  ExpectPwmRead(0U, 168000000U, 0U, 0U);
+
+  /* Argument errors come before the safe state check. */
+  ExpectFault(SetPwm(2U, 1000000U, 0U), 2U, PROTOCOL_CH_BAD_INDEX);
+  ExpectFault(SetPwm(1U, 1000000U, 0U), 1U, PROTOCOL_CH_WRONG_TYPE);
+  ExpectFault(SetPwm(0U, 999U, 0U), 0U, PROTOCOL_CH_BAD_VALUE);
+  ExpectFault(SetPwm(0U, 100000001U, 0U), 0U, PROTOCOL_CH_BAD_VALUE);
+  ExpectFault(SetPwm(0U, 1000000U, 10001U), 0U, PROTOCOL_CH_BAD_VALUE);
+  ExpectFault(Set(0U, 10001U), 0U, PROTOCOL_CH_BAD_VALUE);
+  assert(SetPwm(0U, 1000000U, 0U) == PROTOCOL_ERR_SAFE_STATE);
+  assert(Set(0U, 0U) == PROTOCOL_ERR_SAFE_STATE);
+  const uint8_t request[8] = {0U};
+  assert(Run(PROTOCOL_MSG_SET_PWM, request, 6U) == PROTOCOL_ERR_BAD_LEN);
+  assert(Run(PROTOCOL_MSG_SET_PWM, request, 8U) == PROTOCOL_ERR_BAD_LEN);
+  assert(pin->mode == MOCK_MODE_INPUT);
+
+  assert(Enable() == 0U);
+  assert((pin->mode == MOCK_MODE_PWM) && pin->open_drain);
+  ExpectPwmRead(0U, 168000000U, 168000U, 42000U);
+
+  assert(SetPwm(0U, 100000000U, 5000U) == 0U); /* 100 kHz, 50 % */
+  ExpectPwmRead(0U, 168000000U, 1680U, 840U);
+  assert(Set(0U, 10000U) == 0U); /* SET changes the duty only. */
+  ExpectPwmRead(0U, 168000000U, 1680U, 1680U);
+  assert(Set(0U, 0U) == 0U);
+  ExpectPwmRead(0U, 168000000U, 1680U, 0U);
+
+  /* Safe state: stopped and high-Z. Afterwards the configured values return. */
+  assert(Run(PROTOCOL_MSG_RESET_TO_SAFE, NULL, 0U) == 0U);
+  assert((pin->mode == MOCK_MODE_INPUT) && (pin->pull == HIL_PULL_NONE));
+  ExpectPwmRead(0U, 168000000U, 0U, 0U);
+  assert(Enable() == 0U);
+  ExpectPwmRead(0U, 168000000U, 168000U, 42000U);
+
+  assert(Commit(0U) == 0U);
+  assert(pin->mode == MOCK_MODE_RELEASED);
+}
+
+static void ExpectFreqRead(uint8_t periods, uint32_t ticks, uint32_t high, uint32_t pulses, uint8_t level)
+{
+  assert(Read(0U) == 0U);
+  assert(s_reply_length == 18U);
+  assert(ReplyU32(0U) == 84000000U);
+  assert(s_reply[4] == periods);
+  assert(ReplyU32(5U) == ticks);
+  assert(ReplyU32(9U) == high);
+  assert(ReplyU32(13U) == pulses);
+  assert(s_reply[17] == level);
+}
+
+static void TestFrequencyInput(void)
+{
+  static uint32_t rise[CAPTURE_RING_SIZE];
+  static uint32_t fall[CAPTURE_RING_SIZE];
+  Reset();
+  assert(StageFreq(0U, PB11, HIL_PULL_UP, 2U, 100U) == 0U); /* 2 periods, 100 ms = 8.4 M ticks */
+  assert(Commit(1U) == 0U);
+  MockPin *pin = MockBackend_Pin(PB11);
+  assert((pin->mode == MOCK_MODE_CAPTURE) && (pin->pull == HIL_PULL_UP));
+  pin->capture.rise = rise;
+  pin->capture.fall = fall;
+  ExpectFreqRead(0U, 0U, 0U, 0U, 0U);
+
+  for (uint32_t i = 0U; i < 4U; ++i)
+  {
+    rise[i] = 1000U + i * 84000U;
+    fall[i] = 1000U + i * 84000U + 21000U;
+  }
+  pin->capture.rise_count = 4U;
+  pin->capture.fall_count = 4U;
+  pin->capture.now = 300000U;
+  ExpectFreqRead(2U, 168000U, 42000U, 4U, 0U);
+
+  /* The input keeps measuring in the safe state and ignores SET. */
+  assert(SafeState_Get() == PROTOCOL_SAFE_CONFIGURED);
+  ExpectFault(Set(0U, 0U), 0U, PROTOCOL_CH_WRONG_TYPE);
+  ExpectFault(SetPwm(0U, 1000000U, 0U), 0U, PROTOCOL_CH_WRONG_TYPE);
+
+  /* Constantly high: no signal, the level tells which way it is stuck. The main
+   * loop notices the loss, so the counter may wrap before the next READ. */
+  pin->external_level = true;
+  pin->capture.now = rise[3] + 8400000U;
+  Channels_Process();
+  pin->capture.now = rise[3] + 1000U;
+  ExpectFreqRead(0U, 0U, 0U, 4U, 1U);
+
+  assert(Commit(1U) == 0U); /* A commit restarts the count. */
+  ExpectFreqRead(0U, 0U, 0U, 0U, 1U);
+  assert(Commit(0U) == 0U);
+  assert(pin->mode == MOCK_MODE_RELEASED);
+}
+
 int main(void)
 {
   TestGetInfoListsChannelTypes();
@@ -423,6 +639,11 @@ int main(void)
   TestSetAndEnable();
   TestSafeStateMakesOutputsPassive();
   TestRead();
-  puts("PASS: channel types, entry validation, staging, commit, GET_CONFIG paging, SET/ENABLE, safe state, READ");
+  TestTimerEntryValidation();
+  TestTimerConflicts();
+  TestPwm();
+  TestFrequencyInput();
+  puts("PASS: channel types, entry validation, staging, commit, GET_CONFIG paging, SET/ENABLE, safe state, READ, "
+       "timer conflicts, pwm_out, freq_in");
   return 0;
 }

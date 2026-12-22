@@ -51,7 +51,8 @@ typedef enum
   PROTOCOL_MSG_GET_CONFIG = 0x13,
   PROTOCOL_MSG_SET = 0x14,
   PROTOCOL_MSG_READ = 0x15,
-  PROTOCOL_MSG_ENABLE_OUTPUTS = 0x16
+  PROTOCOL_MSG_ENABLE_OUTPUTS = 0x16,
+  PROTOCOL_MSG_SET_PWM = 0x17
 } Protocol_MsgType;
 
 typedef enum
@@ -91,13 +92,24 @@ typedef enum
 #define PROTOCOL_CHANNEL_ENTRIES_MAX 20U
 /* DAC and ADC values are raw 12-bit counts. */
 #define PROTOCOL_ANALOG_MAX 4095U
+/* pwm_out: frequency in mHz (1 Hz - 100 kHz), duty in 0.01 % steps. */
+#define PROTOCOL_PWM_MIN_MHZ 1000UL
+#define PROTOCOL_PWM_MAX_MHZ 100000000UL
+#define PROTOCOL_DUTY_MAX 10000U
+#define PROTOCOL_SET_PWM_SIZE 7U
+/* freq_in: periods averaged at most, and how long without a rising edge means no signal. */
+#define PROTOCOL_FREQ_MAX_PERIODS 64U
+#define PROTOCOL_FREQ_MIN_TIMEOUT_MS 10U
+#define PROTOCOL_FREQ_MAX_TIMEOUT_MS 10000U
 
 typedef enum
 {
   PROTOCOL_CHANNEL_GPIO_OUT = 0x01,
   PROTOCOL_CHANNEL_GPIO_IN = 0x02,
   PROTOCOL_CHANNEL_DAC_OUT = 0x03,
-  PROTOCOL_CHANNEL_ADC_IN = 0x04
+  PROTOCOL_CHANNEL_ADC_IN = 0x04,
+  PROTOCOL_CHANNEL_PWM_OUT = 0x05,
+  PROTOCOL_CHANNEL_FREQ_IN = 0x06
 } Protocol_ChannelType;
 
 /* INVALID_ARG detail from channel commands: [0x05, index, reason]. */
@@ -112,7 +124,8 @@ typedef enum
   PROTOCOL_CH_BAD_PARAM = 0x07,
   PROTOCOL_CH_MISSING_CHANNEL = 0x08,
   PROTOCOL_CH_WRONG_TYPE = 0x09,
-  PROTOCOL_CH_BAD_VALUE = 0x0A
+  PROTOCOL_CH_BAD_VALUE = 0x0A,
+  PROTOCOL_CH_TIMER_CONFLICT = 0x0B
 } Protocol_ChannelReason;
 
 #endif /* PROTOCOL_H */

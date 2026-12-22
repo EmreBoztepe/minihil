@@ -8,7 +8,9 @@ set(CHANNELS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/channels")
 # Channel manager on the recording mock backend. safe_state drives the
 # channels, so every test that links it links this too.
 add_library(channels_under_test STATIC
+  ${CHANNELS_DIR}/capture.c
   ${CHANNELS_DIR}/channels.c
+  ${CHANNELS_DIR}/pwm_timing.c
   mock_hil_backend.c)
 target_include_directories(channels_under_test PUBLIC "${CHANNELS_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(channels_under_test PRIVATE ${PROJECT_WARNINGS} -UNDEBUG)
@@ -75,6 +77,15 @@ foreach(target test_hil_usb_cdc test_commands test_channels)
   # Distinct digits so tests catch swapped version fields.
   target_compile_definitions(${target} PRIVATE
     MINIHIL_FW_VERSION_MAJOR=3 MINIHIL_FW_VERSION_MINOR=4 MINIHIL_FW_VERSION_PATCH=5)
+endforeach()
+
+# Timer channel arithmetic: PWM settings and edge evaluation.
+foreach(test_name pwm_timing capture)
+  add_executable(test_${test_name} test_${test_name}.c ${CHANNELS_DIR}/${test_name}.c)
+  target_include_directories(test_${test_name} PRIVATE "${CHANNELS_DIR}" "${PROTOCOL_DIR}")
+  target_compile_options(test_${test_name} PRIVATE ${PROJECT_WARNINGS} -UNDEBUG)
+  target_link_libraries(test_${test_name} PRIVATE m)
+  add_test(NAME ${test_name} COMMAND test_${test_name})
 endforeach()
 
 foreach(test_name cobs crc16 frame_packet)

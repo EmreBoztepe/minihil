@@ -3,11 +3,14 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "capture.h"
 #include "hil_backend.h"
 #include "protocol.h"
+#include "pwm_timing.h"
 
 _Static_assert(CHANNELS_MAX <= 32U, "staged channels are tracked in a 32-bit mask");
 _Static_assert(CHANNELS_MAX <= 0xFFU, "channel numbers are u8 on the wire");
+_Static_assert(PROTOCOL_FREQ_MAX_PERIODS <= CAPTURE_MAX_PERIODS, "capture history too short");
 
 typedef struct
 {
@@ -21,6 +24,9 @@ static uint32_t s_staged_mask; /* Bit i set: staged channel i is defined. */
 static ChannelConfig s_applied[CHANNELS_MAX];
 static uint8_t s_count;
 static uint16_t s_dac_value[CHANNELS_MAX]; /* Value the DAC is driving now. */
+static uint32_t s_pwm_mhz[CHANNELS_MAX];   /* Frequency a live pwm_out has now. */
+static PwmTiming s_pwm_timing[CHANNELS_MAX];
+static CaptureState s_capture[CHANNELS_MAX];
 static bool s_live;                        /* Outputs driven (not in the safe state). */
 
 static uint16_t GetU16(const uint8_t *in)
@@ -32,6 +38,17 @@ static void PutU16(uint8_t *out, uint16_t value)
 {
   out[0] = (uint8_t)value;
   out[1] = (uint8_t)(value >> 8);
+}
+
+static uint32_t GetU32(const uint8_t *in)
+{
+  return (uint32_t)GetU16(in) | ((uint32_t)GetU16(&in[2]) << 16);
+}
+
+static void PutU32(uint8_t *out, uint32_t value)
+{
+  PutU16(out, (uint16_t)value);
+  PutU16(&out[2], (uint16_t)(value >> 16));
 }
 
 static bool IsZero(const uint8_t *bytes, size_t from, size_t to)
@@ -65,9 +82,19 @@ static uint8_t RequiredCapability(uint8_t type)
       return HIL_CAP_DAC;
     case PROTOCOL_CHANNEL_ADC_IN:
       return HIL_CAP_ADC;
+    case PROTOCOL_CHANNEL_PWM_OUT:
+      return HIL_CAP_PWM;
+    case PROTOCOL_CHANNEL_FREQ_IN:
+      return HIL_CAP_FREQ;
     default:
       return 0U;
   }
+}
+
+static bool PwmValid(uint32_t frequency_mhz, uint16_t duty)
+{
+  return (frequency_mhz >= PROTOCOL_PWM_MIN_MHZ) && (frequency_mhz <= PROTOCOL_PWM_MAX_MHZ) &&
+         (duty <= PROTOCOL_DUTY_MAX);
 }
 
 /* Type-specific params (PROTOCOL.md 8.5). Unused bytes must be 0. */
@@ -83,6 +110,12 @@ static bool ParamsValid(uint8_t type, const uint8_t *params)
       return (GetU16(params) <= PROTOCOL_ANALOG_MAX) && IsZero(params, 2U, PROTOCOL_CHANNEL_PARAMS_SIZE);
     case PROTOCOL_CHANNEL_ADC_IN:
       return (params[0] != 0U) && IsZero(params, 1U, PROTOCOL_CHANNEL_PARAMS_SIZE);
+    case PROTOCOL_CHANNEL_PWM_OUT:
+      return PwmValid(GetU32(params), GetU16(&params[4])) && (params[6] <= 1U) && (params[7] == 0U);
+    case PROTOCOL_CHANNEL_FREQ_IN:
+      return (params[0] <= (uint8_t)HIL_PULL_DOWN) && (params[1] != 0U) && (params[1] <= PROTOCOL_FREQ_MAX_PERIODS) &&
+             (GetU16(&params[2]) >= PROTOCOL_FREQ_MIN_TIMEOUT_MS) &&
+             (GetU16(&params[2]) <= PROTOCOL_FREQ_MAX_TIMEOUT_MS) && IsZero(params, 4U, PROTOCOL_CHANNEL_PARAMS_SIZE);
     default:
       return false;
   }
@@ -126,7 +159,42 @@ static uint8_t CheckEntry(const uint8_t *entry)
 
 static bool IsOutput(uint8_t type)
 {
-  return (type == PROTOCOL_CHANNEL_GPIO_OUT) || (type == PROTOCOL_CHANNEL_DAC_OUT);
+  return (type == PROTOCOL_CHANNEL_GPIO_OUT) || (type == PROTOCOL_CHANNEL_DAC_OUT) ||
+         (type == PROTOCOL_CHANNEL_PWM_OUT);
+}
+
+/* True if both channels need the same timer and cannot share it: PWM outputs
+ * can, at one frequency; a frequency input needs the timer for itself. */
+static bool TimerConflict(const ChannelConfig *a, const ChannelConfig *b)
+{
+  const uint8_t cap_a = RequiredCapability(a->type);
+  const uint8_t cap_b = RequiredCapability(b->type);
+  const uint8_t timer_caps = HIL_CAP_PWM | HIL_CAP_FREQ;
+  if (((cap_a & timer_caps) == 0U) || ((cap_b & timer_caps) == 0U) ||
+      (HilBackend_TimerId(a->pin, cap_a) != HilBackend_TimerId(b->pin, cap_b)))
+  {
+    return false;
+  }
+  return (cap_a != HIL_CAP_PWM) || (cap_b != HIL_CAP_PWM) || (GetU32(a->params) != GetU32(b->params));
+}
+
+/* Records the frequency and returns the timer settings for it. */
+static const PwmTiming *PlanPwm(uint8_t index, uint32_t frequency_mhz, uint16_t duty)
+{
+  const uint32_t clock_hz = HilBackend_TimerClock(s_applied[index].pin, HIL_CAP_PWM);
+  s_pwm_mhz[index] = frequency_mhz;
+  s_pwm_timing[index] = PwmTiming_Calculate(clock_hz, frequency_mhz, duty);
+  return &s_pwm_timing[index];
+}
+
+/* Snapshot of a frequency input, after noting a lost signal. */
+static CaptureView ObserveCapture(uint8_t index)
+{
+  const ChannelConfig *channel = &s_applied[index];
+  const uint32_t ticks_per_ms = HilBackend_TimerClock(channel->pin, HIL_CAP_FREQ) / 1000U;
+  const CaptureView view = HilBackend_CaptureView(channel->pin);
+  Capture_Update(&s_capture[index], &view, GetU16(&channel->params[2]) * ticks_per_ms);
+  return view;
 }
 
 /* Sets up an applied channel in its passive state. */
@@ -146,6 +214,13 @@ static void SetUp(uint8_t index)
       break;
     case PROTOCOL_CHANNEL_ADC_IN:
       HilBackend_AdcStart(channel->pin);
+      break;
+    case PROTOCOL_CHANNEL_PWM_OUT:
+      HilBackend_PwmStop(channel->pin);
+      break;
+    case PROTOCOL_CHANNEL_FREQ_IN:
+      Capture_Init(&s_capture[index]);
+      HilBackend_CaptureStart(channel->pin, (HilPull)channel->params[0]);
       break;
     default:
       break;
@@ -207,6 +282,13 @@ uint8_t Channels_Commit(uint8_t count, ChannelsFault *fault)
         return Fail(fault, i, PROTOCOL_CH_PIN_IN_USE);
       }
     }
+    for (uint8_t j = 0U; j < i; ++j)
+    {
+      if (TimerConflict(&s_staged[j], &s_staged[i]))
+      {
+        return Fail(fault, i, PROTOCOL_CH_TIMER_CONFLICT);
+      }
+    }
   }
 
   for (uint8_t i = 0U; i < s_count; ++i)
@@ -249,7 +331,9 @@ uint8_t Channels_Set(uint8_t index, uint16_t value, ChannelsFault *fault)
   {
     return Fail(fault, index, PROTOCOL_CH_WRONG_TYPE);
   }
-  const uint16_t max = (channel->type == PROTOCOL_CHANNEL_GPIO_OUT) ? 1U : PROTOCOL_ANALOG_MAX;
+  const uint16_t max = (channel->type == PROTOCOL_CHANNEL_GPIO_OUT)  ? 1U
+                       : (channel->type == PROTOCOL_CHANNEL_PWM_OUT) ? PROTOCOL_DUTY_MAX
+                                                                     : PROTOCOL_ANALOG_MAX;
   if (value > max)
   {
     return Fail(fault, index, PROTOCOL_CH_BAD_VALUE);
@@ -263,11 +347,48 @@ uint8_t Channels_Set(uint8_t index, uint16_t value, ChannelsFault *fault)
   {
     HilBackend_GpioWrite(channel->pin, value != 0U);
   }
+  else if (channel->type == PROTOCOL_CHANNEL_PWM_OUT)
+  {
+    HilBackend_PwmWrite(channel->pin, PlanPwm(index, s_pwm_mhz[index], value));
+  }
   else
   {
     HilBackend_DacWrite(channel->pin, value);
     s_dac_value[index] = value;
   }
+  return 0U;
+}
+
+uint8_t Channels_SetPwm(uint8_t index, uint32_t frequency_mhz, uint16_t duty, ChannelsFault *fault)
+{
+  if (index >= s_count)
+  {
+    return Fail(fault, index, PROTOCOL_CH_BAD_INDEX);
+  }
+  ChannelConfig wanted = s_applied[index];
+  if (wanted.type != PROTOCOL_CHANNEL_PWM_OUT)
+  {
+    return Fail(fault, index, PROTOCOL_CH_WRONG_TYPE);
+  }
+  if (!PwmValid(frequency_mhz, duty))
+  {
+    return Fail(fault, index, PROTOCOL_CH_BAD_VALUE);
+  }
+  /* Channels sharing a timer keep their configured frequency for good, so
+   * comparing with the configured one is enough. */
+  PutU32(wanted.params, frequency_mhz);
+  for (uint8_t i = 0U; i < s_count; ++i)
+  {
+    if ((i != index) && TimerConflict(&s_applied[i], &wanted))
+    {
+      return Fail(fault, index, PROTOCOL_CH_TIMER_CONFLICT);
+    }
+  }
+  if (!s_live)
+  {
+    return PROTOCOL_ERR_SAFE_STATE;
+  }
+  HilBackend_PwmWrite(wanted.pin, PlanPwm(index, frequency_mhz, duty));
   return 0U;
 }
 
@@ -296,6 +417,30 @@ static uint8_t ReadAdc(const ChannelConfig *channel, uint8_t *reply, size_t *rep
   return 0U;
 }
 
+static void ReadPwm(uint8_t index, uint8_t *reply, size_t *reply_length)
+{
+  const PwmTiming *timing = &s_pwm_timing[index];
+  const uint32_t prescaler = s_live ? timing->prescaler : 0U; /* Not running: 0 ticks. */
+  PutU32(&reply[0], HilBackend_TimerClock(s_applied[index].pin, HIL_CAP_PWM));
+  PutU32(&reply[4], prescaler * timing->period);
+  PutU32(&reply[8], prescaler * timing->compare);
+  *reply_length = 12U;
+}
+
+static void ReadFrequency(uint8_t index, uint8_t *reply, size_t *reply_length)
+{
+  const ChannelConfig *channel = &s_applied[index];
+  const CaptureView view = ObserveCapture(index);
+  const CaptureResult result = Capture_Measure(&s_capture[index], &view, channel->params[1]);
+  PutU32(&reply[0], HilBackend_TimerClock(channel->pin, HIL_CAP_FREQ));
+  reply[4] = result.periods;
+  PutU32(&reply[5], result.ticks);
+  PutU32(&reply[9], result.high_ticks);
+  PutU32(&reply[13], view.rise_count);
+  reply[17] = HilBackend_GpioRead(channel->pin) ? 1U : 0U;
+  *reply_length = 18U;
+}
+
 uint8_t Channels_Read(uint8_t index, uint8_t *reply, size_t *reply_length, ChannelsFault *fault)
 {
   if (index >= s_count)
@@ -316,8 +461,25 @@ uint8_t Channels_Read(uint8_t index, uint8_t *reply, size_t *reply_length, Chann
       return 0U;
     case PROTOCOL_CHANNEL_ADC_IN:
       return ReadAdc(channel, reply, reply_length);
+    case PROTOCOL_CHANNEL_PWM_OUT:
+      ReadPwm(index, reply, reply_length);
+      return 0U;
+    case PROTOCOL_CHANNEL_FREQ_IN:
+      ReadFrequency(index, reply, reply_length);
+      return 0U;
     default:
       return PROTOCOL_ERR_INTERNAL;
+  }
+}
+
+void Channels_Process(void)
+{
+  for (uint8_t i = 0U; i < s_count; ++i)
+  {
+    if (s_applied[i].type == PROTOCOL_CHANNEL_FREQ_IN)
+    {
+      (void)ObserveCapture(i);
+    }
   }
 }
 
@@ -335,6 +497,10 @@ void Channels_Passivate(void)
     {
       HilBackend_DacWrite(channel->pin, 0U);
       s_dac_value[i] = 0U;
+    }
+    else if (channel->type == PROTOCOL_CHANNEL_PWM_OUT)
+    {
+      HilBackend_PwmStop(channel->pin);
     }
   }
 }
@@ -358,6 +524,11 @@ void Channels_Activate(void)
       const uint16_t initial = GetU16(channel->params);
       HilBackend_DacWrite(channel->pin, initial);
       s_dac_value[i] = initial;
+    }
+    else if (channel->type == PROTOCOL_CHANNEL_PWM_OUT)
+    {
+      const PwmTiming *timing = PlanPwm(i, GetU32(channel->params), GetU16(&channel->params[4]));
+      HilBackend_PwmStart(channel->pin, channel->params[6] != 0U, timing);
     }
   }
 }

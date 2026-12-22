@@ -13,7 +13,7 @@ Mimari, kararlar ve milestone'lar için: [docs/IMPLEMENTATION_PLAN.md](docs/IMPL
 
 ## Durum
 
-**M2: Kanal modeli.** Firmware UART (veya isteğe bağlı USB CDC) üzerinden protokol v1 komutlarını ve çalışma anında yapılandırılan `gpio_out`, `gpio_in`, `dac_out`, `adc_in` kanallarını destekliyor. Heartbeat watchdog'u ve güvenli durum var. PC tarafında `hilctl ping | info | heartbeat | safe | configure | set | read | enable` var. M1 kabulü kartta UART ve USB CDC ile, M2 loopback kabulü ([docs/LOOPBACK.md](docs/LOOPBACK.md)) USB CDC ile geçti. Sırada M3 (timer kanalları) var.
+**M3: Timer kanalları.** Firmware UART (veya isteğe bağlı USB CDC) üzerinden protokol v1 komutlarını ve çalışma anında yapılandırılan `gpio_out`, `gpio_in`, `dac_out`, `adc_in`, `pwm_out`, `freq_in` kanallarını destekliyor. Heartbeat watchdog'u ve güvenli durum var. PC tarafında `hilctl ping | info | heartbeat | safe | configure | set | pwm | read | enable` var. M1 kabulü kartta UART ve USB CDC ile, M2 loopback kabulü ([docs/LOOPBACK.md](docs/LOOPBACK.md)) USB CDC ile geçti. M3 PWM → frekans loopback kabulü de USB CDC ile geçti. Sırada M4 (host yapılandırma katmanı) var.
 
 ## Dizin yapısı
 

@@ -125,7 +125,9 @@ add_executable(minihil
   src/app/host_link.c
   src/app/link_stats.c
   src/app/safe_state.c
+  src/channels/capture.c
   src/channels/channels.c
+  src/channels/pwm_timing.c
   src/protocol/cobs.c
   src/protocol/crc16.c
   src/protocol/frame.c

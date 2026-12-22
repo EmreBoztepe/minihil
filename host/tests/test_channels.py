@@ -213,7 +213,7 @@ class ChannelCliTests(unittest.TestCase):
         self.assertEqual(parse_channel(3, "adc_in:PA1:3"), STANDARD[3])
         self.assertEqual(parse_channel(3, "adc_in:PA1"), Channel.adc_in(3, PA1, 16))
         for spec, message in (
-            ("pwm_out:PA0", "unknown type 'pwm_out'"),
+            ("lin_out:PA0", "unknown type 'lin_out'"),
             ("gpio_in", "missing pin"),
             ("gpio_in:PZ1", "Invalid pin name"),
             ("gpio_out:PD0:2", "options are 0, 1"),

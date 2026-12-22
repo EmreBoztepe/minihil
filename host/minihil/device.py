@@ -10,7 +10,8 @@ from .protocol import DELIMITER, ERROR, ERROR_NAMES, GET_INFO, HEARTBEAT, MAX_EN
 from .protocol import HEARTBEAT_MAX_TIMEOUT_MS, HEARTBEAT_MIN_TIMEOUT_MS, RESET_TO_SAFE, RESPONSE, VERSION
 from .protocol import ADC_IN, CHANNEL_ENTRIES_MAX, CHANNEL_ENTRY_SIZE, CHANNEL_REASON_NAMES, CONFIG_BEGIN
 from .protocol import CONFIG_CHANNEL, CONFIG_COMMIT, DAC_OUT, ENABLE_OUTPUTS, GET_CONFIG, INVALID_ARG, READ, SET
-from .protocol import AdcReading, Channel, DeviceInfo, FrameReceiver, HeartbeatStatus, Packet
+from .protocol import FREQ_IN, PWM_OUT, SET_PWM, pwm_wire_values
+from .protocol import AdcReading, Channel, DeviceInfo, FrameReceiver, FreqReading, HeartbeatStatus, Packet, PwmReading
 
 _RESPONSE_TIMEOUT = 0.100
 # Read timeout set once on the port. The response deadline is tracked here instead, because
@@ -21,6 +22,7 @@ _COMMAND_NAMES = {
     PING: "PING", GET_INFO: "GET_INFO", RESET_TO_SAFE: "RESET_TO_SAFE", HEARTBEAT: "HEARTBEAT",
     CONFIG_BEGIN: "CONFIG_BEGIN", CONFIG_CHANNEL: "CONFIG_CHANNEL", CONFIG_COMMIT: "CONFIG_COMMIT",
     GET_CONFIG: "GET_CONFIG", SET: "SET", READ: "READ", ENABLE_OUTPUTS: "ENABLE_OUTPUTS",
+    SET_PWM: "SET_PWM",
 }
 
 
@@ -92,7 +94,7 @@ class Device:
         # The v1 response is empty. Fields a newer firmware appends are ignored.
         self._request(RESET_TO_SAFE)
 
-    # ---- Channels (PROTOCOL.md sections 8.5-8.12) ----
+    # ---- Channels (PROTOCOL.md sections 8.5-8.13) ----
 
     def configure(self, channels: Sequence[Channel]) -> None:
         """Replace the device's channels with these, numbered 0..len-1, all at once.
@@ -124,15 +126,26 @@ class Device:
                 return channels[: payload[0]]
 
     def set(self, index: int, value: int) -> None:
-        """Drive an output channel: gpio_out 0/1, dac_out 0..4095 counts."""
+        """Drive an output channel: gpio_out 0/1, dac_out 0..4095 counts, pwm_out duty 0..10000 (0.01 %)."""
         self._request(SET, pack("<BH", index, value))
 
-    def read(self, channel: Channel) -> int | AdcReading:
-        """Read a channel: the pin level of a GPIO, the counts a DAC drives, or an ADC reading."""
+    def set_pwm(self, index: int, frequency_hz: float, duty_percent: float) -> None:
+        """Change frequency and duty of a pwm_out channel together, at its next period.
+
+        The device refuses another frequency if a second channel shares the timer.
+        """
+        self._request(SET_PWM, pack("<BIH", index, *pwm_wire_values(frequency_hz, duty_percent)))
+
+    def read(self, channel: Channel) -> int | AdcReading | PwmReading | FreqReading:
+        """Read a channel: a GPIO's pin level, the counts a DAC drives, or an ADC, PWM or frequency reading."""
         payload = self._request(READ, bytes([channel.index]))
         try:
             if channel.type == ADC_IN:
                 return AdcReading.parse(payload)
+            if channel.type == PWM_OUT:
+                return PwmReading.parse(payload)
+            if channel.type == FREQ_IN:
+                return FreqReading.parse(payload)
             size = 2 if channel.type == DAC_OUT else 1
             if len(payload) < size:
                 raise ValueError(f"expected at least {size} bytes, got {len(payload)}")

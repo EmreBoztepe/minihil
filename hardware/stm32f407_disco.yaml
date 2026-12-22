@@ -16,8 +16,11 @@
 #   the PA4-PA7, PB6, PB9, PC7, PC10, PC12, PD4, PE0, PE1, PE3 entries are unverified for G-01.
 #
 # Pin entry keys:
-#   caps      what the firmware offers on the pin when it is not reserved (gpio, adc, dac)
+#   caps      what the firmware offers on the pin when it is not reserved (gpio, adc, dac, pwm, freq)
 #   adc, dac  ADC1 input and DAC channel behind the pin
+#   pwm       timer output of pwm_out; pins on one timer share its frequency
+#   freq      timer freq_in measures with; one input per timer
+#             Both mirror the tables in firmware/backend/stm32f4/hil_backend.c
 #   header    extension header pin (P1-n, P2-n); null if the pin is not on a header
 #   reserved  the firmware rejects the pin (PIN_RESERVED): always, or only in the uart / usb
 #             host link build. Mirrors s_reserved in firmware/boards/stm32f407_disco/board.c
@@ -51,6 +54,12 @@ analog:
     # Output buffer enabled: the output only reaches about 0.2 V ... VDDA - 0.2 V (DS8626).
     buffered_range_v: [0.2, 2.8]
 
+timers:
+  # Timer input clocks in Hz: APB1 (TIM2-5, TIM12) and APB2 (TIM1, TIM8, TIM9) at 168 MHz SYSCLK.
+  clock_hz: {TIM1: 168000000, TIM2: 84000000, TIM3: 84000000, TIM4: 84000000, TIM5: 84000000,
+             TIM8: 168000000, TIM9: 168000000, TIM12: 84000000}
+  pwm_range_hz: [1, 100000]
+
 host_link:
   uart:
     usart: USART2
@@ -74,9 +83,9 @@ headers:
 
 pins:
   # ---- Port A ----
-  PA0:  {caps: [gpio, adc], adc: IN0, header: P1-12, level: warn,
+  PA0:  {caps: [gpio, adc, freq], adc: IN0, freq: TIM5, header: P1-12, level: warn,
          onboard: "B1 USER button to 3V (via SB20), 220 kOhm pull-down (R39) and 100 nF to GND: slow edges, analog load"}
-  PA1:  {caps: [gpio, adc], adc: IN1, header: P1-11}
+  PA1:  {caps: [gpio, adc, freq], adc: IN1, freq: TIM5, header: P1-11}
   PA2:  {caps: [gpio, adc], adc: IN2, header: P1-14, reserved: uart, onboard: "USART2 TX, host link in the UART build"}
   PA3:  {caps: [gpio, adc], adc: IN3, header: P1-13, reserved: uart, onboard: "USART2 RX, host link in the UART build"}
   PA4:  {caps: [gpio, adc, dac], adc: IN4, dac: 1, header: P1-16, level: warn,
@@ -84,7 +93,7 @@ pins:
   PA5:  {caps: [gpio, adc, dac], adc: IN5, dac: 2, header: P1-15, level: warn,
          onboard: "Accelerometer SCL/SPC; PE3 high keeps it out of SPI mode, but it sees this pin as I2C SCL"}
   PA6:  {caps: [gpio, adc], adc: IN6, header: P1-18, level: warn,
-         onboard: "Accelerometer SDO/SA0, an input while PE3 is high (I2C address select)"}
+         onboard: "Accelerometer SDO/SA0 (I2C address select while PE3 is high). Measured 22.12.2026: reads high even with the MCU pull-down, so something on the board pulls it up"}
   PA7:  {caps: [gpio, adc], adc: IN7, header: P1-17, level: warn,
          onboard: "Accelerometer SDA/SDI; in I2C mode the sensor pulls it low if it decodes its own address"}
   PA8:  {caps: [gpio], header: P2-43}
@@ -100,23 +109,23 @@ pins:
   PA15: {caps: [gpio], header: P2-40}
 
   # ---- Port B ----
-  PB0:  {caps: [gpio, adc], adc: IN8, header: P1-22}
-  PB1:  {caps: [gpio, adc], adc: IN9, header: P1-21}
-  PB2:  {caps: [gpio], header: P1-24, level: warn, onboard: "BOOT1, 10 kOhm pull-up to VDD (R34, SB19 off by default)"}
+  PB0:  {caps: [gpio, adc, pwm], adc: IN8, pwm: TIM3_CH3, header: P1-22}
+  PB1:  {caps: [gpio, adc, pwm], adc: IN9, pwm: TIM3_CH4, header: P1-21}
+  PB2:  {caps: [gpio], header: P1-24, level: warn, onboard: "BOOT1. Measured 22.12.2026: reads low even with the MCU pull-up, so it is pulled down, not up to VDD through R34 as first noted; check the schematic"}
   PB3:  {caps: [gpio], header: P2-28, level: info, onboard: "SWO to the ST-LINK and CN2 pin 6 (SB12 on by default)"}
-  PB4:  {caps: [gpio], header: P2-25}
-  PB5:  {caps: [gpio], header: P2-26}
-  PB6:  {caps: [gpio], header: P2-23, level: warn, onboard: "Audio codec I2C1 SCL, 4.7 kOhm pull-up to VDD"}
-  PB7:  {caps: [gpio], header: P2-24}
-  PB8:  {caps: [gpio], header: P2-19}
-  PB9:  {caps: [gpio], header: P2-20, level: warn, onboard: "Audio codec I2C1 SDA, 4.7 kOhm pull-up to VDD"}
-  PB10: {caps: [gpio], header: P1-34, level: warn,
+  PB4:  {caps: [gpio, pwm], pwm: TIM3_CH1, header: P2-25}
+  PB5:  {caps: [gpio, pwm], pwm: TIM3_CH2, header: P2-26}
+  PB6:  {caps: [gpio, pwm], pwm: TIM4_CH1, header: P2-23, level: warn, onboard: "Audio codec I2C1 SCL, 4.7 kOhm pull-up to VDD"}
+  PB7:  {caps: [gpio, pwm], pwm: TIM4_CH2, header: P2-24}
+  PB8:  {caps: [gpio, pwm], pwm: TIM4_CH3, header: P2-19}
+  PB9:  {caps: [gpio, pwm], pwm: TIM4_CH4, header: P2-20, level: warn, onboard: "Audio codec I2C1 SDA, 4.7 kOhm pull-up to VDD"}
+  PB10: {caps: [gpio, freq], freq: TIM2, header: P1-34, level: warn,
          onboard: "Microphone CLK input; clocking it wakes the microphone, which then drives PC3"}
-  PB11: {caps: [gpio], header: P1-35}
+  PB11: {caps: [gpio, freq], freq: TIM2, header: P1-35}
   PB12: {caps: [gpio], header: P1-36}
   PB13: {caps: [gpio], header: P1-37}
-  PB14: {caps: [gpio], header: P1-38}
-  PB15: {caps: [gpio], header: P1-39}
+  PB14: {caps: [gpio, pwm], pwm: TIM12_CH1, header: P1-38}
+  PB15: {caps: [gpio, pwm], pwm: TIM12_CH2, header: P1-39}
 
   # ---- Port C ----
   PC0:  {caps: [gpio, adc], adc: IN10, header: P1-8, reserved: always,
@@ -127,10 +136,10 @@ pins:
          onboard: "Microphone PDM data output (driven only while PB10 is clocked) and filter to codec AIN4x"}
   PC4:  {caps: [gpio, adc], adc: IN14, header: P1-20}
   PC5:  {caps: [gpio, adc], adc: IN15, header: P1-19}
-  PC6:  {caps: [gpio], header: P2-47}
-  PC7:  {caps: [gpio], header: P2-48, level: warn, onboard: "Audio codec MCLK input"}
-  PC8:  {caps: [gpio], header: P2-45}
-  PC9:  {caps: [gpio], header: P2-46}
+  PC6:  {caps: [gpio, pwm], pwm: TIM8_CH1, header: P2-47}
+  PC7:  {caps: [gpio, pwm], pwm: TIM8_CH2, header: P2-48, level: warn, onboard: "Audio codec MCLK input"}
+  PC8:  {caps: [gpio, pwm], pwm: TIM8_CH3, header: P2-45}
+  PC9:  {caps: [gpio, pwm], pwm: TIM8_CH4, header: P2-46}
   PC10: {caps: [gpio], header: P2-37, level: warn, onboard: "Audio codec SCLK input"}
   PC11: {caps: [gpio], header: P2-38}
   PC12: {caps: [gpio], header: P2-35, level: warn, onboard: "Audio codec SDIN input"}
@@ -167,16 +176,16 @@ pins:
   PE2:  {caps: [gpio], header: P2-15}
   PE3:  {caps: [gpio], header: P2-16, reserved: always, onboard: "Accelerometer chip select, held high"}
   PE4:  {caps: [gpio], header: P2-13}
-  PE5:  {caps: [gpio], header: P2-14}
-  PE6:  {caps: [gpio], header: P2-11}
+  PE5:  {caps: [gpio, pwm], pwm: TIM9_CH1, header: P2-14}
+  PE6:  {caps: [gpio, pwm], pwm: TIM9_CH2, header: P2-11}
   PE7:  {caps: [gpio], header: P1-25}
   PE8:  {caps: [gpio], header: P1-26}
-  PE9:  {caps: [gpio], header: P1-27}
+  PE9:  {caps: [gpio, pwm], pwm: TIM1_CH1, header: P1-27}
   PE10: {caps: [gpio], header: P1-28}
-  PE11: {caps: [gpio], header: P1-29}
+  PE11: {caps: [gpio, pwm], pwm: TIM1_CH2, header: P1-29}
   PE12: {caps: [gpio], header: P1-30}
-  PE13: {caps: [gpio], header: P1-31}
-  PE14: {caps: [gpio], header: P1-32}
+  PE13: {caps: [gpio, pwm], pwm: TIM1_CH3, header: P1-31}
+  PE14: {caps: [gpio, pwm], pwm: TIM1_CH4, header: P1-32}
   PE15: {caps: [gpio], header: P1-33}
 
   # ---- Port H ----

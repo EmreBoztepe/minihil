@@ -49,6 +49,14 @@ HilPinState HilBackend_PinInfo(uint8_t pin, uint8_t *caps)
   {
     *caps |= HIL_CAP_DAC;
   }
+  if ((pin == 0x49U) || (pin == 0x4BU) || (pin == 0x10U) || (pin == 0x11U) || (pin == 0x02U))
+  {
+    *caps |= HIL_CAP_PWM;
+  }
+  if ((pin == 0x1BU) || (pin == 0x00U) || (pin == 0x01U))
+  {
+    *caps |= HIL_CAP_FREQ;
+  }
   return HIL_PIN_FREE;
 }
 
@@ -135,4 +143,63 @@ bool HilBackend_AdcSample(uint8_t pin, uint16_t *value)
   *value = p->adc_values[p->adc_next];
   p->adc_next = (uint8_t)((p->adc_next + 1U) % p->adc_count);
   return true;
+}
+
+uint8_t HilBackend_TimerId(uint8_t pin, uint8_t cap)
+{
+  uint8_t caps = 0U;
+  assert(HilBackend_PinInfo(pin, &caps) == HIL_PIN_FREE);
+  assert(((cap == HIL_CAP_PWM) || (cap == HIL_CAP_FREQ)) && ((caps & cap) != 0U));
+  switch (pin >> 4)
+  {
+    case 4U:
+      return 1U;
+    case 1U:
+      return (pin == 0x1BU) ? 2U : 3U;
+    default:
+      return 5U;
+  }
+}
+
+uint32_t HilBackend_TimerClock(uint8_t pin, uint8_t cap)
+{
+  return (HilBackend_TimerId(pin, cap) == 1U) ? 168000000U : 84000000U;
+}
+
+void HilBackend_PwmStart(uint8_t pin, bool open_drain, const PwmTiming *timing)
+{
+  MockPin *p = Checked(pin, HIL_CAP_PWM);
+  p->mode = MOCK_MODE_PWM;
+  p->open_drain = open_drain;
+  p->pwm = *timing;
+}
+
+void HilBackend_PwmWrite(uint8_t pin, const PwmTiming *timing)
+{
+  MockPin *p = Checked(pin, HIL_CAP_PWM);
+  assert(p->mode == MOCK_MODE_PWM);
+  p->pwm = *timing;
+}
+
+void HilBackend_PwmStop(uint8_t pin)
+{
+  MockPin *p = Checked(pin, HIL_CAP_PWM);
+  p->mode = MOCK_MODE_INPUT;
+  p->pull = HIL_PULL_NONE;
+}
+
+void HilBackend_CaptureStart(uint8_t pin, HilPull pull)
+{
+  MockPin *p = Checked(pin, HIL_CAP_FREQ);
+  p->mode = MOCK_MODE_CAPTURE;
+  p->pull = pull;
+  p->capture.rise_count = 0U;
+  p->capture.fall_count = 0U;
+}
+
+CaptureView HilBackend_CaptureView(uint8_t pin)
+{
+  const MockPin *p = &s_pins[pin];
+  assert(p->mode == MOCK_MODE_CAPTURE);
+  return p->capture;
 }

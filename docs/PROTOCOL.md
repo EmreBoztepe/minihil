@@ -157,7 +157,8 @@ Hata payload'ının ilk baytı her zaman hata kodudur. Bazı komutlar ardından 
 | `0x14` | SET | M2 |
 | `0x15` | READ | M2 |
 | `0x16` | ENABLE_OUTPUTS | M2 |
-| `0x17`–`0x2F` | Rezerve: sonraki kanal komutları | M3+ |
+| `0x17` | SET_PWM | M3 |
+| `0x18`–`0x2F` | Rezerve: sonraki kanal komutları | M7+ |
 
 ### 8.1 PING (`0x01`)
 
@@ -249,6 +250,11 @@ numarası (`0` … `max_channels − 1`), tipi, pini ve tipe özel parametreleri
 | `0x02` | `gpio_in` | GPIO | `[0]` pull: `0` yok, `1` pull-up, `2` pull-down | Değişmez |
 | `0x03` | `dac_out` | DAC | `[0..1]` initial: u16, `0`–`4095` | `0` (0 V) |
 | `0x04` | `adc_in` | ADC | `[0]` samples: `1`–`255`, `READ` başına ortalanan örnek sayısı | Değişmez |
+| `0x05` | `pwm_out` | PWM | `[0..3]` frequency: u32, mHz, `1000`–`100000000` (1 Hz–100 kHz). `[4..5]` duty: u16, `0`–`10000` (%0.01 adım). `[6]` drive: `0` push-pull, `1` open-drain | PWM durur, giriş, pull yok (high-Z) |
+| `0x06` | `freq_in` | Frekans | `[0]` pull: `gpio_in` gibi. `[1]` periods: `1`–`64`, ortalanan en çok periyot. `[2..3]` timeout_ms: u16, `10`–`10000` | Ölçüm sürer |
+
+Duty, pinin **yüksek** olduğu sürenin oranıdır: `0` sürekli düşük, `10000` sürekli yüksek. Frekans
+mHz'dir, çünkü krank ve tekerlek hızı gibi sinyallerde tam sayı Hz kaba kalır.
 
 `params` içinde kullanılmayan baytlar `0` olmalıdır, değilse `BAD_PARAM`. İleride yeni
 parametreler bu baytlara eklenir.
@@ -277,7 +283,8 @@ hata payload'ına iki bayt ekler: `[0x05, index, reason]`.
 | `0x07` | BAD_PARAM | Parametre aralık dışı veya ayrılmış bayt `0` değil |
 | `0x08` | MISSING_CHANNEL | Commit edilen aralıkta tanımsız kanal |
 | `0x09` | WRONG_TYPE | Komut bu tipteki kanala uygulanamaz (ör. `gpio_in`'e `SET`) |
-| `0x0A` | BAD_VALUE | `SET` değeri aralık dışı |
+| `0x0A` | BAD_VALUE | `SET` veya `SET_PWM` değeri aralık dışı |
+| `0x0B` | TIMER_CONFLICT | Pinin timer'ı başka bir kanalda uyumsuz kullanılıyor (bölüm 8.14) |
 
 ### 8.6 CONFIG_BEGIN (`0x10`)
 
@@ -304,7 +311,8 @@ hata payload'ına iki bayt ekler: `[0x05, index, reason]`.
   `count = 0` bütün kanalları kaldırır. `count > max_channels` ise `BAD_INDEX` döner
   (`index = count`).
 - Kontrol sırası kanal numarasına göredir: her kanal için önce tanımlı mı, sonra pini daha
-  küçük numaralı bir kanalda kullanılıyor mu bakılır. İlk hata döner.
+  küçük numaralı bir kanalda kullanılıyor mu, sonra timer'ı küçük numaralı bir kanalla çakışıyor mu
+  (`TIMER_CONFLICT`, bölüm 8.14) bakılır. İlk hata döner.
 
 ### 8.9 GET_CONFIG (`0x13`)
 
@@ -315,7 +323,8 @@ hata payload'ına iki bayt ekler: `[0x05, index, reason]`.
 
 ### 8.10 SET (`0x14`)
 
-- İstek: `index` (u8), `value` (u16). `gpio_out`: `0`/`1`. `dac_out`: `0`–`4095`.
+- İstek: `index` (u8), `value` (u16). `gpio_out`: `0`/`1`. `dac_out`: `0`–`4095`. `pwm_out`: duty,
+  `0`–`10000`, frekans değişmez.
 - Yanıt: boş.
 - Hatalar: yapılandırılmamış kanal → `BAD_INDEX`, giriş kanalı → `WRONG_TYPE`, aralık dışı
   değer → `BAD_VALUE` (hepsi `INVALID_ARG` ile). Kart güvenli durumdayken → `SAFE_STATE`.
@@ -330,9 +339,23 @@ hata payload'ına iki bayt ekler: `[0x05, index, reason]`.
 | `gpio_out`, `gpio_in` | `level` (u8): pinin o anki gerçek seviyesi, `0`/`1` |
 | `dac_out` | `value` (u16): sürülen değer (güvenli durumda `0`) |
 | `adc_in` | `mean_x16` (u16): ortalama × 16 (1/16 LSB çözünürlük), `min` (u16), `max` (u16) |
+| `pwm_out` | `clock_hz` (u32), `period_ticks` (u32), `high_ticks` (u32): timer'a gerçekten yazılan değerler. PWM duruyorsa son ikisi `0` |
+| `freq_in` | `clock_hz` (u32), `periods` (u8), `ticks` (u32), `high_ticks` (u32), `pulses` (u32), `level` (u8) |
 
 - `adc_in`: `samples` kadar örnek istek anında alınır ve ortalanır. Örnek başına yaklaşık
   25 µs (F407, 480 çevrim örnekleme), 255 örnek ≈ 6 ms.
+- `pwm_out`, `freq_in`: ham timer sayımı gönderilir (K13), host hesaplar. `pwm_out`: `frekans =
+  clock_hz / period_ticks`. `freq_in`: `frekans = clock_hz × periods / ticks`. `duty = high_ticks /
+  ticks` (`pwm_out`'ta `period_ticks`).
+- `freq_in` sürekli ölçer, `READ` beklemez: son tamamlanan en çok `periods` periyodu döner. Toplamı
+  u32'ye sığmayan periyotlar alınmaz.
+- Son yükselen kenardan beri `timeout_ms` geçtiyse sinyal yoktur: `periods`, `ticks` ve `high_ticks`
+  `0` olur. `level` o anki pin seviyesidir, sabit 0 ile sabit 1'i ayırır. Sinyal dönünce aradaki
+  boşluk periyot sayılmaz.
+- `pulses`, commit'ten beri sayılan yükselen kenarlardır ve u32'de başa döner. Host iki okumanın
+  farkını alır.
+- Frekans değiştikten sonra ortalamada eski periyotlar kalabilir. Host, yeni değeri okumadan önce
+  `periods + 1` periyot bekler.
 
 ### 8.12 ENABLE_OUTPUTS (`0x16`)
 
@@ -340,6 +363,28 @@ hata payload'ına iki bayt ekler: `[0x05, index, reason]`.
 - Güvenli durumdan çıkar (`safe_state = 0`). Çıkışlar yapılandırmadaki başlangıç
   değerleriyle sürülür.
 - Kart zaten güvenli durumda değilse hiçbir şey yapmaz (idempotent). Watchdog'u değiştirmez.
+
+### 8.13 SET_PWM (`0x17`)
+
+`pwm_out` kanalının frekansını ve duty'sini birlikte değiştirir (M3).
+
+- İstek (7 bayt): `index` (u8), `frequency` (u32, mHz), `duty` (u16, %0.01). Yanıt: boş.
+- Yeni değerler bir sonraki PWM periyodunda birlikte geçerli olur, yarım darbe oluşmaz. 1 Hz'te bu
+  en çok 1 s sürer.
+- Hatalar: yapılandırılmamış kanal → `BAD_INDEX`, `pwm_out` olmayan kanal → `WRONG_TYPE`, aralık dışı
+  değer → `BAD_VALUE`, timer'ı başka bir kanalla paylaşılırken farklı frekans → `TIMER_CONFLICT`
+  (hepsi `INVALID_ARG` ile). Kart güvenli durumdayken → `SAFE_STATE`.
+
+### 8.14 Timer kuralları (M3)
+
+- **Aynı timer'daki `pwm_out` kanalları aynı frekansta olmalıdır**, duty'leri ve drive'ları
+  bağımsızdır. Çalışırken frekansı değişecek bir sinyal kendi timer'ında tek kanal olmalıdır.
+- **Her `freq_in` kendi timer'ını kullanır.** Bu bir donanım sınırı değil, M3 sadeleştirmesidir: bir
+  giriş timer'ın iki yakalama kanalını kullanır (yükselen ve düşen kenar).
+- Uyumsuz paylaşım `TIMER_CONFLICT` ile reddedilir, `CONFIG_COMMIT`'te ve `SET_PWM`'de. Hangi pinin
+  hangi timer'da olduğu bölüm 10'dadır.
+- Üretilen frekans timer sayımına yuvarlanır. En kötü hata F407'de %0.06'dır (84 MHz timer, 100 kHz'e
+  yakın). Gerçek değer `READ` ile okunur.
 
 ## 9. Güvenli durum ve heartbeat (K9)
 
@@ -398,6 +443,25 @@ istek çıkışları kendiliğinden açamaz.
 
 Kartta olmayan pinler (`BAD_PIN`): F, G, I portları ve PH2–PH15 (LQFP100 kılıf).
 ADC yetenekli pinler: PA0–PA7, PB0, PB1, PC0–PC5. DAC: PA4, PA5.
+
+**Timer pinleri** (kaynak: ST CubeMX veritabanı, STM32F407V). Her pinin timer'ı sabittir:
+
+| Kullanım | Timer | Clock | Pinler (kanal 1–4) |
+|---|---|---|---|
+| `pwm_out` | TIM1 | 168 MHz | PE9, PE11, PE13, PE14 |
+| `pwm_out` | TIM3 | 84 MHz | PB4, PB5, PB0, PB1 |
+| `pwm_out` | TIM4 | 84 MHz | PB6 ⚠, PB7, PB8, PB9 ⚠ |
+| `pwm_out` | TIM8 | 168 MHz | PC6, PC7 ⚠, PC8, PC9 |
+| `pwm_out` | TIM9 | 168 MHz | PE5, PE6 |
+| `pwm_out` | TIM12 | 84 MHz | PB14, PB15 |
+| `freq_in` | TIM2, 32 bit | 84 MHz | PB11 veya PB10 ⚠ |
+| `freq_in` | TIM5, 32 bit | 84 MHz | PA1 veya PA0 ⚠ |
+
+⚠: kart üstü bir bileşenle paylaşılır ([hardware/stm32f407_disco.yaml](../hardware/stm32f407_disco.yaml)).
+
+- Toplam 20 PWM pini, 6 bağımsız frekans ve aynı anda 2 frekans girişi. UART ve USB build'de aynıdır.
+- `freq_in` için TIM2'nin CH1/CH2 pinleri (PA5, PA15, PB3) sunulmaz: DMA akışları (DMA1 Stream 5
+  ve 6) UART host bağlantısınındır.
 
 ## 11. Sürümleme
 

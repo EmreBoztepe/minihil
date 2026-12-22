@@ -1,6 +1,6 @@
 # minihil — Uygulama Planı ve Milestone'lar
 
-> Durum: v1.6 — 22 Aralık 2026 (M2 tamamlandı: loopback donanım kabulü)
+> Durum: v1.7 — 22 Aralık 2026 (M3 tamamlandı: timer kanalları donanım kabulü)
 > Projenin mimari kararları ve yol haritası için tek geçerli kaynak bu dokümandır.
 
 ---
@@ -32,6 +32,7 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 | **K11** | **Host bağlantısı varsayılan olarak UART** (8N1, akış kontrolü yok, F407'de USART2 PA2/PA3 + DMA, 921600 baud). Protokol katmanı `host_transport.h` arayüzü üzerinden transport'tan bağımsızdır. USB CDC, USB device'ı olan kartlar için derleme seçeneği olarak kalır (`MINIHIL_HOST_LINK=usb`, `f407-usb-debug`). (16.12.2026, K1/K3'ü günceller) | Her kartta USB device portu yok, ama UART neredeyse her kartta erişilebilir (Nucleo'larda ST-LINK VCP olarak). COBS bayt akışı için tasarlandığından protokol değişmez. Bağlantı kopması USB'deki gibi algılanamaz, heartbeat (K9) ile yakalanır. |
 | **K12** | **Host bağlantısı soyutlaması paket seviyesindedir** (hedef mimari, kod CAN'li ilk kartla yazılır). Komutlar ve paket formatı (başlık + payload + CRC) her transport'ta aynıdır. Altında bir `packet_link` arayüzü (paket gönder/al) bulunur. Akış transport'ları (UART, USB CDC, ileride TCP) paketleri COBS ile çerçeveler (`StreamLink`). Mesaj tabanlı transport'lar kendi sınırlarını kullanır: CAN için **ISO-TP** (ISO 15765-2), ileride UDP. Paket CRC'si her transport'ta korunur. Host tarafı aynı yapıdadır: `Device(link)` → `SerialLink` / `CanIsoTpLink` (`python-can` + `can-isotp`). Bayt akışı transport'u DMA ile ya da kesmeyle beslenebilir, arayüz DMA varsaymaz. (16.12.2026) | Bazı kartlarda UART pini de olmayabilir, haberleşme CAN ile gerekebilir. CAN bayt akışı değil, 8/64 baytlık mesajlardır. Bu yüzden soyutlama bayt akışında değil paket seviyesinde olmalıdır. Aynı desen UDS (CAN'de ISO-TP, Ethernet'te DoIP) ve ASAM XCP'de (on CAN / SxI / Ethernet / USB) kullanılır. Bugünkü `host_transport.h` bayt akışı arayüzü `StreamLink`'in altında aynen kalır. Komut işleme (`Dispatch`) zaten paket seviyesinde olduğu için refactor küçüktür ve test edilebilir CAN donanımı olmadan yapılmaz. |
 | **K13** | **Kanal modeli (M2):** Kanal yapılandırması MCU pinini taşır (`u8 = port × 16 + pin`), ECU sinyali → pin eşlemesi host'ta `hardware/` ve `profiles/` dosyalarındadır. DAC/ADC değerleri kabloda **ham sayım**dır, voltaj dönüşümü ve kalibrasyon host'ta yapılır. Yapılandırma `CONFIG_BEGIN` → `CONFIG_CHANNEL` → `CONFIG_COMMIT` ile atomik uygulanır ve kartı güvenli duruma alır. Çıkışlar yalnız açık `ENABLE_OUTPUTS` komutuyla açılır, güvenli durumda çıkışa `SET` reddedilir. ADC istek anında N örnek alıp ortalar. Firmware yalnız kendi kullandığı pinleri reddeder, kart üstü bileşen uyarıları host'tadır. (16.12.2026, ayrıntılar PROTOCOL.md bölüm 8.5–8.12) | Pin eşlemesi değişince firmware değişmez (K1). Ham sayım, kalibrasyonu ve harici DAC'ları (M8) host'ta tek yerde tutar. Açık etkinleştirme, bağlantı koptuktan sonra geç gelen bir isteğin ECU'ya kontrolsüz sinyal göndermesini engeller (K9). İstek anında ADC basit ve ölçüm anı belli. Sürekli örnekleme gerekirse akış (EVENT) ile eklenir. |
+| **K14** | **Timer kanalları (M3):** Her PWM pininin timer'ı sabittir, 20 pin ve 6 bağımsız frekans vardır. Aynı timer'daki PWM'ler aynı frekansta olmak zorundadır, firmware uymayanı `TIMER_CONFLICT` ile reddeder. Frekans çalışırken `SET_PWM` ile değişir. `freq_in`, 32 bit TIM2 ve TIM5'te serbest koşan sayaç + DMA ile iki kenarı da kaydeder, aynı anda 2 giriş vardır (PB11/PB10 ve PA1/PA0). Kabloda ham timer sayımı gider. (22.12.2026, ayrıntılar PROTOCOL.md bölüm 8.13, 8.14 ve 10) | Sabit eşleme çakışma kuralını basit tutar. 32 bit sayaç geniş aralığı tek ayarla ölçer, DMA yüksek frekansta kenar kaçırmaz. TIM2'nin CH1/CH2'si UART host bağlantısıyla aynı DMA akışlarını kullandığı için CH3/CH4 seçildi. Daha çok giriş gerekirse 16 bit timer'lar beklenen frekans aralığı parametresiyle eklenir. |
 
 ## 3. Mimari
 
@@ -209,14 +210,22 @@ read | safe` da aynı kablolamayla kartta denendi.
 - [x] [H] `RESET_TO_SAFE` sonrası tüm çıkışların pasif olduğu ölçülerek gösterilir. PE7 high-Z: PE8 pull-up ile 0 → 1, pull-down ile 1 → 0. PA4 DAC: ADC 3007 → 77 sayım (tampon alt sınırı), DAC `READ` 0. Heartbeat zaman aşımında (500 ms) aynı sonuçlar, durum `HEARTBEAT_TIMEOUT`
 
 #### M3 — Timer kanalları (PWM üretimi, frekans ölçümü)
-- [ ] Backend: timer + kanal + AF eşlemesi, çalışma anında prescaler/ARR hesabı
-- [ ] `pwm_out` (frekans, duty), `freq_in` (input capture: frekans, duty, darbe sayısı, timeout)
-- [ ] Timer paylaşım kuralları `hardware/` dosyasında (aynı timer = aynı frekans)
+- [x] Backend: timer + kanal + AF eşlemesi (ST CubeMX veritabanından doğrulandı), çalışma anında prescaler/ARR hesabı (`src/channels/pwm_timing.c`) (22.12.2026, [U] [B])
+- [x] `pwm_out` (frekans, duty), `freq_in` (input capture: frekans, duty, darbe sayısı, timeout; `src/channels/capture.c`), `SET_PWM` komutu. Host: `Device.set_pwm`, `PwmReading`/`FreqReading`, `hilctl pwm`. Kararlar K14'te (22.12.2026, [U] [B], [H] aşağıda)
+- [x] Timer paylaşım kuralları `hardware/` dosyasında (aynı timer = aynı frekans): `pwm`, `freq` ve `timers` alanları (22.12.2026)
 
 Kabul:
-- [U] Prescaler/ARR hesaplayıcı: hedef frekans → gerçekleşen frekans hatası tablosu
-- [H] PWM→capture loopback, 10 Hz–100 kHz: frekans hatası < %0.1, duty hatası < %1 (10–90 %)
-- [H] Aynı timer'da çakışan frekans isteği firmware tarafından reddedilir
+- [x] [U] Prescaler/ARR hesaplayıcı: hedef frekans → gerçekleşen frekans hatası tablosu (`test_pwm_timing`). 1 Hz–100 kHz taramasında en kötü hata 84 MHz timer'da %0.059, 168 MHz'te %0.029 (22.12.2026)
+- [x] [U] Kenar değerlendirmesi: sayaç, halka ve darbe sayısı başa dönmesi, sinyal kaybı ve dönüşü, frekans değişimi, uç duty'ler (`test_capture`). Timer çakışmaları, `SET_PWM`, güvenli durum (`test_channels`), host `test_timer_channels` (22.12.2026)
+- [x] [H] PWM→capture loopback, 10 Hz–100 kHz: frekans hatası < %0.1, duty hatası < %1 (10–90 %). 22.12.2026, USB CDC (`f407-usb-debug`), PE9 (TIM1) → PB11 (TIM2): 15 frekans × 5 duty, 75 noktanın 75'i geçti. En büyük frekans hatası %0.0006, duty hatası 0.029 yüzde puanı (98765 Hz). 100 kHz'te 10 s boyunca 37.020 okumanın hepsi tam 100 kHz / %50, PC saatine göre 100.006 kHz. Duty 0 ve 100'de "sinyal yok" ve doğru seviye. `RESET_TO_SAFE` ve heartbeat zaman aşımında PWM durdu (0 yeni darbe), PE9 high-Z
+- [x] [H] Aynı timer'da çakışan frekans isteği firmware tarafından reddedilir (22.12.2026, USB CDC: PE9 1 kHz + PE11 2 kHz, `CONFIG_COMMIT` ve `SET_PWM`'de `TIMER_CONFLICT`)
+
+> Duman testi [H] (22.12.2026, USB CDC, M2 kablolaması): PA4 `gpio_out` ile üretilen 2000 darbe PA1
+> `freq_in`'de tam 2000 sayıldı (yaklaşık 3 kHz). Sinyal kesilince ve hat yüksekte sabitlenince
+> "sinyal yok" ve doğru seviye okundu. PWM çıkışı yalnız TIM1'de (PE9)
+> ölçüldü. TIM3, TIM4, TIM8, TIM9 ve TIM12 pinleri ile UART build'de timer kanalları kartta
+> denenmedi. Loopback'te üretim ve ölçüm aynı kristali kullanır, bu yüzden
+> kristalin mutlak hatası bu ölçümde görünmez.
 
 #### M4 — Host yapılandırma katmanı
 - [ ] pydantic şemaları: `hardware`, `profile`
@@ -263,6 +272,7 @@ Kabul:
 
 #### M8 — I/O koşullandırma kartı (donanım)
 - [ ] Gereksinim listesi: kanal sayıları, seviye (0–5 V analog, 12 V dijital), ECU çıkış yükleri, koruma
+- [ ] Aktüatör akımı ölçümü: ECU çıkışı gerçek veya eşdeğer bir yükü sürerken akım (şönt + yükselteç → ADC). PWM doğru olsa bile kopuk/kısa yükü ve yanlış akımı yalnız bu gösterir. Akım aralığı, bant genişliği ve PWM'e senkron örnekleme gereksinimleri burada belirlenir
 - [ ] Harici çok kanallı SPI DAC + opamp (ör. AD5676 / DAC8568), 12 V dijital giriş sürücüleri, ECU çıkışları için yük + bölücü + ölçüm
 - [ ] Firmware: `spi_dac_out` kanal tipi. `hardware/minihil_io_rev1.yaml`
 - [ ] Kalibrasyon: kanal başına kazanç/offset, host'ta saklanır
@@ -313,7 +323,12 @@ UART (19.12.2026, 3.3 V USB-UART çevirici, PA2/PA3, 921600 baud) üzerinden ge�
 M2 tamamlandı: kanal modeli ve GPIO/DAC/ADC kanalları unit testlerden geçiyor, jumper'lı loopback
 kabulü kartta USB CDC üzerinden geçti (22.12.2026).
 
-Sıradaki iş M3: prescaler/ARR hesaplayıcı, `pwm_out`/`freq_in` protokol eki, mock'lu unit testler
-ve LL backend. PL2303HXA UART çevirici 22.12.2026'dan beri USB'de tanınmıyor (aygıt tanımlayıcısı
-okunamıyor, iki ayrı USB denetleyicisinde aynı). Yenisi gelene kadar kart testleri USB build
-(`f407-usb-debug`, CN5) ile yapılır.
+M3 tamamlandı: PWM üretimi ve frekans ölçümü unit testlerden geçiyor, PWM→capture kabulü kartta USB
+CDC üzerinden geçti (22.12.2026).
+
+Sıradaki iş M4: `hardware` ve `profile` için pydantic şemaları, validator (pin/yetenek uyumu, timer
+paylaşımı), ölçekleme ve `minihil apply`.
+
+PL2303HXA UART çevirici 22.12.2026'dan beri USB'de tanınmıyor (aygıt tanımlayıcısı okunamıyor, iki
+ayrı USB denetleyicisinde aynı). Yenisi gelene kadar kart testleri USB build (`f407-usb-debug`, CN5)
+ile yapılır.

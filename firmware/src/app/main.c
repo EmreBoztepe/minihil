@@ -32,6 +32,7 @@ int main(void)
     }
     HostLink_Process();
     Heartbeat_Process();
+    Channels_Process();
     Board_LedSet(BOARD_LED_ORANGE, SafeState_Get() != PROTOCOL_SAFE_NONE);
 
     /* Green: firmware alive. Blue: toggles on each answered request.
