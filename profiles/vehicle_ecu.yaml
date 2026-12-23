@@ -1,0 +1,109 @@
+# minihil ECU profile: vehicle ECU (sensor, digital, analog and frequency inputs, digital outputs).
+#
+# Layer 2 of the configuration (K7): maps ECU signals to HIL pins and engineering units.
+# Tests use only the signal names below, never pins.
+#
+# Values marked TBC are assumptions, not ECU data. Check the file with: minihil check profiles/vehicle_ecu.yaml
+#
+# DO NOT wire this to the ECU without the front ends below: Discovery pins are 0-3 V.
+#
+# Signal names are aliases, not the names in the ECU documentation. This repository is public:
+# never put the original pin names or functions here. Aliases are named from the ECU's side:
+# an ..._INPUT is a HIL output, an ..._OUTPUT is a HIL input.
+
+format: 0
+
+profile:
+  id: vehicle_ecu
+  name: Vehicle ECU
+  hardware: stm32f407_disco       # hardware/stm32f407_disco.yaml
+
+# Circuits between the HIL pin and the ECU pin. They move to the I/O board's hardware file in M8.
+#   gain    ECU volts = HIL volts x gain
+#   switch  HIL pin high = contact closed. The driver needs a pull-down, so that the safe state
+#           (pin high-Z) leaves the contact open.
+front_ends:
+  amp_x2:   {gain: 2.0}           # op-amp, 0-3 V DAC -> 0-5 V sensor signal
+  div_2:    {gain: 2.0}           # 10k / 10k divider, up to 6 V
+  div_11:   {gain: 11.0}          # 100k / 10k divider, up to 33 V
+  sw_gnd:   {switch: gnd}         # transistor pulling the ECU input to ground
+  sw_vbat:  {switch: vbat}        # high-side switch feeding VBAT to the ECU input
+
+signals:
+  # ---- Analog sensors: position in %, converted to ECU volts by interpolating the points ----
+  SENSOR_ANALOG_INPUT_1:
+    type: dac_out
+    pin: PA4
+    front_end: amp_x2
+    unit: "%"
+    points: [[0, 0.5], [100, 4.5]]    # [%, V at the ECU] TBC
+    limits_v: [0.4, 5.0]              # never driven outside this, also in fault tests
+    initial: 0
+
+  SENSOR_ANALOG_INPUT_2:
+    type: dac_out
+    pin: PA5
+    front_end: amp_x2
+    unit: "%"
+    points: [[0, 0.5], [100, 4.5]]    # TBC
+    limits_v: [0.4, 5.0]
+    initial: 0
+
+  # Assumed to be on/off switches, TBC. Both pins also have a timer of their
+  # own, so a PWM sensor only needs type: pwm_out here, no rewiring.
+  SENSOR_DIGITAL_INPUT_1:         {type: gpio_out, pin: PB14, front_end: sw_gnd, initial: open}
+  SENSOR_DIGITAL_INPUT_2:         {type: gpio_out, pin: PB7,  front_end: sw_gnd, initial: open}
+
+  # ---- Switches: open / closed. Switching to ground or VBAT is TBC for each one ----
+  DIGITAL_INPUT_1:                {type: gpio_out, pin: PD8,  front_end: sw_gnd, initial: open}
+  DIGITAL_INPUT_2:                {type: gpio_out, pin: PD9,  front_end: sw_gnd, initial: open}
+  DIGITAL_INPUT_3:                {type: gpio_out, pin: PD10, front_end: sw_gnd, initial: open}
+  DIGITAL_INPUT_4:                {type: gpio_out, pin: PD11, front_end: sw_gnd, initial: open}
+  DIGITAL_INPUT_5:                {type: gpio_out, pin: PB12, front_end: sw_gnd, initial: open}
+  DIGITAL_INPUT_6:                {type: gpio_out, pin: PB13, front_end: sw_gnd, initial: open}
+
+  # Analog at the ECU, but only switched here: the board's two DACs go to the sensors.
+  ANALOG_INPUT_1:                 {type: gpio_out, pin: PE15, front_end: sw_vbat, initial: open}
+
+  # ---- Frequency inputs: one timer each, so their frequencies are independent ----
+  # Once the sensor scale is known: unit: <unit>, points: [[0, 0], [<value>, <Hz at that value>]]
+  FREQ_INPUT_1:
+    type: pwm_out
+    pin: PC6                          # TIM8
+    front_end: sw_gnd                 # TBC: assumes a Hall / open-collector sensor
+    unit: Hz
+    limits_hz: [1, 5000]              # TBC; 0 is also accepted and stops the signal
+    duty: 50
+    initial: 0
+
+  FREQ_INPUT_2:
+    type: pwm_out
+    pin: PE5                          # TIM9
+    front_end: sw_gnd                 # TBC
+    unit: Hz
+    limits_hz: [1, 5000]              # TBC
+    duty: 50
+    initial: 0
+
+  # ---- Sensor supplies from the ECU (5 V, TBC), measured in volts at the ECU pin ----
+  SENSOR_SUPPLY_OUTPUT_1:         {type: adc_in, pin: PC1, front_end: div_2, unit: V, samples: 64}
+  SENSOR_SUPPLY_OUTPUT_2:         {type: adc_in, pin: PC2, front_end: div_2, unit: V, samples: 64}
+  SENSOR_SUPPLY_OUTPUT_3:         {type: adc_in, pin: PC4, front_end: div_2, unit: V, samples: 64}
+  SENSOR_SUPPLY_OUTPUT_4:         {type: adc_in, pin: PC5, front_end: div_2, unit: V, samples: 64}
+
+  # ---- ECU digital outputs: voltage only, no PWM or current. Each needs a load ----
+  # 1-3 switch the supply (high side), 4 switches to ground (low side).
+  DIGITAL_OUTPUT_1:               {type: adc_in, pin: PB0, front_end: div_11, unit: V, samples: 64}
+  DIGITAL_OUTPUT_2:               {type: adc_in, pin: PB1, front_end: div_11, unit: V, samples: 64}
+  DIGITAL_OUTPUT_3:               {type: adc_in, pin: PA1, front_end: div_11, unit: V, samples: 64}
+  # Load to VBAT: about VBAT = off, about 0 V = on. PC3 shares the on-board microphone's data
+  # line, which stays quiet as long as PB10 is unused.
+  DIGITAL_OUTPUT_4:               {type: adc_in, pin: PC3, front_end: div_11, unit: V, samples: 64}
+
+# ECU pins without a HIL channel, listed so that every pin of the connector is accounted for.
+unmapped:
+  - {pins: [SUPPLY_PLUS, SUPPLY_PLUS], reason: "Bench power supply"}
+  - {pins: [SUPPLY_MINUS, SUPPLY_MINUS], reason: "Bench power supply; common ground with the HIL"}
+  - {pins: [SENSOR_GROUND_1, SENSOR_GROUND_2, SENSOR_GROUND_3, SENSOR_GROUND_4],
+     reason: "Sensor ground returns, not measured"}
+  - {pins: [CAN_H, CAN_L], reason: "CAN channel comes with M7"}

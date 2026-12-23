@@ -1,6 +1,6 @@
 # minihil — Uygulama Planı ve Milestone'lar
 
-> Durum: v1.7 — 22 Aralık 2026 (M3 tamamlandı: timer kanalları donanım kabulü)
+> Durum: v1.8 — 23 Aralık 2026 (M4 tamamlandı: host yapılandırma katmanı)
 > Projenin mimari kararları ve yol haritası için tek geçerli kaynak bu dokümandır.
 
 ---
@@ -33,6 +33,7 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 | **K12** | **Host bağlantısı soyutlaması paket seviyesindedir** (hedef mimari, kod CAN'li ilk kartla yazılır). Komutlar ve paket formatı (başlık + payload + CRC) her transport'ta aynıdır. Altında bir `packet_link` arayüzü (paket gönder/al) bulunur. Akış transport'ları (UART, USB CDC, ileride TCP) paketleri COBS ile çerçeveler (`StreamLink`). Mesaj tabanlı transport'lar kendi sınırlarını kullanır: CAN için **ISO-TP** (ISO 15765-2), ileride UDP. Paket CRC'si her transport'ta korunur. Host tarafı aynı yapıdadır: `Device(link)` → `SerialLink` / `CanIsoTpLink` (`python-can` + `can-isotp`). Bayt akışı transport'u DMA ile ya da kesmeyle beslenebilir, arayüz DMA varsaymaz. (16.12.2026) | Bazı kartlarda UART pini de olmayabilir, haberleşme CAN ile gerekebilir. CAN bayt akışı değil, 8/64 baytlık mesajlardır. Bu yüzden soyutlama bayt akışında değil paket seviyesinde olmalıdır. Aynı desen UDS (CAN'de ISO-TP, Ethernet'te DoIP) ve ASAM XCP'de (on CAN / SxI / Ethernet / USB) kullanılır. Bugünkü `host_transport.h` bayt akışı arayüzü `StreamLink`'in altında aynen kalır. Komut işleme (`Dispatch`) zaten paket seviyesinde olduğu için refactor küçüktür ve test edilebilir CAN donanımı olmadan yapılmaz. |
 | **K13** | **Kanal modeli (M2):** Kanal yapılandırması MCU pinini taşır (`u8 = port × 16 + pin`), ECU sinyali → pin eşlemesi host'ta `hardware/` ve `profiles/` dosyalarındadır. DAC/ADC değerleri kabloda **ham sayım**dır, voltaj dönüşümü ve kalibrasyon host'ta yapılır. Yapılandırma `CONFIG_BEGIN` → `CONFIG_CHANNEL` → `CONFIG_COMMIT` ile atomik uygulanır ve kartı güvenli duruma alır. Çıkışlar yalnız açık `ENABLE_OUTPUTS` komutuyla açılır, güvenli durumda çıkışa `SET` reddedilir. ADC istek anında N örnek alıp ortalar. Firmware yalnız kendi kullandığı pinleri reddeder, kart üstü bileşen uyarıları host'tadır. (16.12.2026, ayrıntılar PROTOCOL.md bölüm 8.5–8.12) | Pin eşlemesi değişince firmware değişmez (K1). Ham sayım, kalibrasyonu ve harici DAC'ları (M8) host'ta tek yerde tutar. Açık etkinleştirme, bağlantı koptuktan sonra geç gelen bir isteğin ECU'ya kontrolsüz sinyal göndermesini engeller (K9). İstek anında ADC basit ve ölçüm anı belli. Sürekli örnekleme gerekirse akış (EVENT) ile eklenir. |
 | **K14** | **Timer kanalları (M3):** Her PWM pininin timer'ı sabittir, 20 pin ve 6 bağımsız frekans vardır. Aynı timer'daki PWM'ler aynı frekansta olmak zorundadır, firmware uymayanı `TIMER_CONFLICT` ile reddeder. Frekans çalışırken `SET_PWM` ile değişir. `freq_in`, 32 bit TIM2 ve TIM5'te serbest koşan sayaç + DMA ile iki kenarı da kaydeder, aynı anda 2 giriş vardır (PB11/PB10 ve PA1/PA0). Kabloda ham timer sayımı gider. (22.12.2026, ayrıntılar PROTOCOL.md bölüm 8.13, 8.14 ve 10) | Sabit eşleme çakışma kuralını basit tutar. 32 bit sayaç geniş aralığı tek ayarla ölçer, DMA yüksek frekansta kenar kaçırmaz. TIM2'nin CH1/CH2'si UART host bağlantısıyla aynı DMA akışlarını kullandığı için CH3/CH4 seçildi. Daha çok giriş gerekirse 16 bit timer'lar beklenen frekans aralığı parametresiyle eklenir. |
+| **K15** | **Profil formatı (M4):** Profildeki her sinyal, kanal tipi ve MCU pini (`pin: PA4`) ile yazılır. Sinyal adları takma addır: repo herkese açık, ECU dokümanındaki pin isimleri yazılmaz. HIL pini ile ECU pini arasındaki devre `front_ends` altında tanımlanır: `gain` (ECU voltajı = HIL voltajı × gain) veya `switch` (pin yüksek = kontak kapalı). Birim dönüşümü `points` tablosudur (iki nokta lineer, çok nokta NTC). Çıkışların başlangıç değeri zorunludur, analog ve frekans çıkışları `limits_v` / `limits_hz` dışına sürülmez. Bilinmeyen veya tekrar eden anahtar hatadır. Validator bütün hataları birlikte listeler. (23.12.2026) | Discovery'de pin adı zaten kanal adıdır, ara ad katmanı bugün bir şey kazandırmaz. Karşılığında kart değişince profildeki pinler de değişir (K7'den sapma). M8'de I/O kartının `hardware/` dosyası `AO1` gibi kanal adları ve `front_ends` devrelerini taşıyacak, profiller o zaman bir kez güncellenir. |
 
 ## 3. Mimari
 
@@ -223,20 +224,25 @@ Kabul:
 > Duman testi [H] (22.12.2026, USB CDC, M2 kablolaması): PA4 `gpio_out` ile üretilen 2000 darbe PA1
 > `freq_in`'de tam 2000 sayıldı (yaklaşık 3 kHz). Sinyal kesilince ve hat yüksekte sabitlenince
 > "sinyal yok" ve doğru seviye okundu. PWM çıkışı yalnız TIM1'de (PE9)
-> ölçüldü. TIM3, TIM4, TIM8, TIM9 ve TIM12 pinleri ile UART build'de timer kanalları kartta
-> denenmedi. Loopback'te üretim ve ölçüm aynı kristali kullanır, bu yüzden
+> ölçüldü. TIM3, TIM4, TIM8, TIM9 ve TIM12 pinleri kartta denenmedi. UART build'de timer
+> kanalları ilk kez M4'te denendi (PE9 → PB11). Loopback'te üretim ve ölçüm aynı kristali kullanır, bu yüzden
 > kristalin mutlak hatası bu ölçümde görünmez.
 
 #### M4 — Host yapılandırma katmanı
-- [ ] pydantic şemaları: `hardware`, `profile`
-- [ ] Validator: pin/yetenek uyumu, timer paylaşımı, aralık sınırları, rezerve pin kullanımı. Anlaşılır hata mesajları
-- [ ] Ölçekleme: mühendislik birimi ↔ voltaj/frekans (lineer, tablo/NTC)
-- [ ] `minihil apply <profile>`: doğrula → `CONFIGURE` gönder → `GET_CONFIG` ile geri oku ve karşılaştır
-- [ ] `profiles/loopback.yaml` örnek profili
+- [x] pydantic şemaları: `hardware`, `profile` (`host/minihil/config/`). Format kararları K15'te (23.12.2026, [U])
+- [x] Validator: pin/yetenek uyumu, timer paylaşımı, aralık sınırları, rezerve pin kullanımı. Anlaşılır hata mesajları. Kart üstü bileşenle paylaşılan pin uyarı, `avoid` pinler hatadır (`force: true` ile aşılır). Yalnız bir build'de rezerve olan pin uyarıdır, çünkü host firmware'in hangi build olduğunu bilmez. Kartsız kontrol: `minihil check <profile>` (23.12.2026, [U])
+- [x] Ölçekleme: mühendislik birimi ↔ voltaj/frekans (lineer, tablo/NTC). Tablo dışına sürme reddedilir, ölçüm ise uç doğru parçasıyla uzatılır (23.12.2026, [U] [H])
+- [x] `minihil apply <profile> <port>`: doğrula → kartı kontrol et (board id, kanal tipleri, kanal sayısı) → `CONFIGURE` gönder → `GET_CONFIG` ile geri oku ve karşılaştır. Çıkışları açmaz (23.12.2026, [U] [H])
+- [x] `profiles/loopback.yaml` örnek profili (W1–W4 kablolaması) ve ilk ECU profili `profiles/vehicle_ecu.yaml`: 31 ECU pininin 21'i kanala bağlı. `TBC` işaretli değerler (sensör aralıkları, anahtar yönleri, frekans sensörü tipi, besleme) varsayımdır, ECU bilgisi gelince güncellenir (23.12.2026)
 
 Kabul:
-- [U] Geçerli ve kasıtlı hatalı profil örnekleri (her kural için en az bir negatif test)
-- [H] Loopback profili uygulanır, geri okunan konfigürasyon birebir eşleşir
+- [x] [U] Geçerli ve kasıtlı hatalı profil örnekleri (her kural için en az bir negatif test): `test_config`, `test_apply` (23.12.2026)
+- [x] [H] Loopback profili uygulanır, geri okunan konfigürasyon birebir eşleşir. 23.12.2026, UART (`f407-debug`, COM7): `loopback.yaml` 8 kanal, `vehicle_ecu.yaml` 21 kanal birebir eşleşti
+
+> Ölçekleme denemesi [H] (23.12.2026, UART, `loopback.yaml`, W1–W4): DAC1 0.2–2.8 V'ta 7 noktada hata en
+> çok 10.3 mV. DAC2 %0–100'de 5 noktada en çok 0.18 yüzde puanı. PWM 100 Hz, 1 kHz ve 50 kHz'te frekans
+> ve %25 duty doğru okundu, 0 Hz'te sinyal kesildi. GPIO 20 geçişte 0 hata. Yeniden deneme ve CRC/çerçeve
+> hatası 0. `vehicle_ecu.yaml` yalnız uygulandı, çıkışları açılmadı ve ECU bağlanmadı.
 
 #### M5 — Test runner ve raporlama
 - [ ] Testcase YAML formatı: `profile`, `setup`, `steps` (`set`, `wait`, `measure`, `expect` + tolerans, `timeout`), `teardown`
@@ -326,9 +332,10 @@ kabulü kartta USB CDC üzerinden geçti (22.12.2026).
 M3 tamamlandı: PWM üretimi ve frekans ölçümü unit testlerden geçiyor, PWM→capture kabulü kartta USB
 CDC üzerinden geçti (22.12.2026).
 
-Sıradaki iş M4: `hardware` ve `profile` için pydantic şemaları, validator (pin/yetenek uyumu, timer
-paylaşımı), ölçekleme ve `minihil apply`.
+M4 tamamlandı: YAML şemaları, validator, ölçekleme ve `minihil apply` unit testlerden geçiyor. Loopback
+profili kartta UART üzerinden uygulandı ve birebir geri okundu (23.12.2026).
 
-PL2303HXA UART çevirici 22.12.2026'dan beri USB'de tanınmıyor (aygıt tanımlayıcısı okunamıyor, iki
-ayrı USB denetleyicisinde aynı). Yenisi gelene kadar kart testleri USB build (`f407-usb-debug`, CN5)
-ile yapılır.
+Sıradaki iş M5: testcase YAML formatı, runner ve raporlama.
+
+PL2303HXA UART çevirici 22.12.2026'da USB'de tanınmıyordu, 23.12.2026'da yeniden COM7 olarak görünüyor
+ve M4 kabulü onunla hatasız yapıldı. Arıza tekrarlarsa USB build (`f407-usb-debug`, CN5) kullanılır.

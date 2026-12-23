@@ -1,0 +1,27 @@
+# minihil loopback profile: the board measures its own outputs, no ECU connected.
+#
+# Wiring: docs/LOOPBACK.md, wires W1-W4. No front ends, so every voltage is the pin voltage.
+
+format: 0
+
+profile:
+  id: loopback
+  name: Loopback on the bare Discovery board
+  hardware: stm32f407_disco
+
+signals:
+  # W1: PA4 -> PA1
+  DAC1_OUT:   {type: dac_out, pin: PA4, initial: 0.5}
+  DAC1_SENSE: {type: adc_in, pin: PA1, samples: 64}
+
+  # W2: PA5 -> PC1, as a simulated 0-100 % sensor
+  DAC2_OUT:   {type: dac_out, pin: PA5, unit: "%", points: [[0, 0.5], [100, 2.5]], initial: 0}
+  DAC2_SENSE: {type: adc_in, pin: PC1, unit: "%", points: [[0, 0.5], [100, 2.5]], samples: 64}
+
+  # W3: PE7 -> PE8
+  GPIO_OUT:   {type: gpio_out, pin: PE7, initial: low}
+  GPIO_SENSE: {type: gpio_in, pin: PE8}
+
+  # W4: PE9 (TIM1) -> PB11 (TIM2)
+  PWM_OUT:    {type: pwm_out, pin: PE9, duty: 25, initial: 1000}
+  PWM_SENSE:  {type: freq_in, pin: PB11}

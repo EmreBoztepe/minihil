@@ -4,8 +4,8 @@
 # what the board itself connects to it. Profiles map ECU signals onto these pins; the firmware
 # never reads this file.
 #
-# Format version 0. The pydantic schema and validator come with M4; until then this file is
-# the reference for pin choices, the loopback wiring (docs/LOOPBACK.md) and the GUI pin table.
+# Format version 0, schema: host/minihil/config/hardware.py. This file is also the reference for
+# the loopback wiring (docs/LOOPBACK.md) and the GUI pin table.
 #
 # Sources (checked 17.12.2026):
 #   - UM1472 Rev 9 (February 2026): Table 6 (solder bridges, defaults), Table 7 (pin vs board

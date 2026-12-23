@@ -109,7 +109,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 <header class="band">
  <div class="wrap">
   <h1>miniHIL mimari durumu</h1>
-  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. Protokol v1 gözden geçirildi ve kesinleşti. UART üzerinden de geçti (921600 baud, harici USB-UART çevirici): 10.000 <code>PING</code> kayıpsız, 32 B'de ort. 1.2 ms. M1 tamamlandı. M2'nin kanal modeli (K13) kodda: kanal yöneticisi, GPIO/DAC/ADC backend'i ve <code>hilctl configure | set | read | enable</code> unit testlerden geçiyor. Loopback kabulü kartta USB CDC ile geçti: DAC→ADC hatası 0.2–2.8 V'ta en çok 8.8 mV, GPIO'da 1000 geçişte 0 hata, güvenli durumda çıkışlar pasif. M2 tamamlandı. M3'ün PWM üretimi ve frekans ölçümü (K14) kodda, unit testlerden geçiyor. Kabulü kartta USB CDC ile geçti: 10 Hz–100 kHz'te frekans hatası en çok %0.0006, duty hatası 0.03 yüzde puanı. M3 tamamlandı, sırada M4 var.</p>
+  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. Protokol v1 gözden geçirildi ve kesinleşti. UART üzerinden de geçti (921600 baud, harici USB-UART çevirici): 10.000 <code>PING</code> kayıpsız, 32 B'de ort. 1.2 ms. M1 tamamlandı. M2'nin kanal modeli (K13) kodda: kanal yöneticisi, GPIO/DAC/ADC backend'i ve <code>hilctl configure | set | read | enable</code> unit testlerden geçiyor. Loopback kabulü kartta USB CDC ile geçti: DAC→ADC hatası 0.2–2.8 V'ta en çok 8.8 mV, GPIO'da 1000 geçişte 0 hata, güvenli durumda çıkışlar pasif. M2 tamamlandı. M3'ün PWM üretimi ve frekans ölçümü (K14) kodda, unit testlerden geçiyor. Kabulü kartta USB CDC ile geçti: 10 Hz–100 kHz'te frekans hatası en çok %0.0006, duty hatası 0.03 yüzde puanı. M3 tamamlandı. M4'ün profil şemaları, validator'ı, ölçeklemesi (K15) ve <code>minihil apply</code> komutu kodda, unit testlerden geçiyor. Loopback profili kartta UART ile uygulandı ve birebir geri okundu. M4 tamamlandı, sırada M5 var.</p>
   <div class="figs" id="figs"></div>
   <nav class="scroll"><a href="#mimari">Mimari</a><a href="#milestone">Milestone'lar</a><a href="#sozlesme">Sözleşmeler</a><a href="#katman">Yapılandırma</a><a href="#karar">Kararlar</a></nav>
  </div>
@@ -173,7 +173,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 </section>
 
 <footer class="band">
- <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.7 ve kod, son güncelleme: M3 donanım kabulü, 22 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
+ <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.8 ve kod, son güncelleme: M4 tamamlandı, 23 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
 </footer>
 
 <script>
@@ -194,14 +194,14 @@ const M=[
   ['ok','hilctl heartbeat, hilctl safe'],
   ['ok','hilctl configure | set | read | enable: ham kanal, kartta doğrulandı'],
   ['ok','hilctl pwm: çalışırken frekans ve duty'],
-  ['plan','minihil apply <profil>','M4'],
+  ['ok','minihil check | apply <profil>: doğrula, gönder, geri oku'],
   ['plan','minihil run <test klasörü>','M5'],
   ['plan','hilctl --link serial | can','K12']],f:'host/minihil/cli.py'},
  {id:'config',x:16,y:136,w:236,h:54,n:'config',s:'şema · validator · ölçekleme',side:'Host',items:[
-  ['plan','pydantic şemaları: hardware, profile','M4'],
-  ['plan','Validator: pin/yetenek, timer paylaşımı, aralık, rezerve pin','M4'],
-  ['plan','Ölçekleme: mühendislik birimi ↔ V/Hz (lineer, tablo, NTC)','M4'],
-  ['plan','profiles/loopback.yaml örneği','M4']],f:'host/minihil/config/'},
+  ['ok','pydantic şemaları: hardware, profile (K15)'],
+  ['ok','Validator: pin/yetenek, timer paylaşımı, aralık, rezerve pin'],
+  ['ok','Ölçekleme: mühendislik birimi ↔ V/Hz (lineer, tablo, NTC)'],
+  ['ok','profiles/loopback.yaml ve vehicle_ecu.yaml']],f:'host/minihil/config/'},
  {id:'runner',x:16,y:216,w:236,h:54,n:'runner',s:'adımlar · kriterler · rapor',side:'Host',items:[
   ['plan','Testcase YAML: setup, steps (set, wait, measure, expect), teardown','M5'],
   ['plan','Adım yürütme, kriter değerlendirme, ölçüm kaydı','M5'],
@@ -309,8 +309,8 @@ const E=[
 /* One test command travelling through the system. */
 const STEPS=[
  {m:['runner'],s:'plan',ms:'M5',t:'runner: testcase\'teki adım okunur: set COOLANT_TEMP = 90 °C'},
- {m:['config'],s:'plan',ms:'M4',t:'config: profil COOLANT_TEMP\'i AO1\'e bağlar, NTC tablosu 90 °C\'yi 1.85 V\'a çevirir'},
- {m:['device'],s:'ok',t:'device: set(2, 2296) çağrısı bir SET isteği olur, seq numarası alır (AO1 → kanal 2 ve 1.85 V → sayım dönüşümü M4\'te)'},
+ {m:['config'],s:'ok',t:'config: profil COOLANT_TEMP\'i PA4\'e bağlar, NTC tablosu 90 °C\'yi 1.85 V\'a, ölçekleme 1.85 V\'u 2525 sayıma çevirir'},
+ {m:['device'],s:'ok',t:'device: set(2, 2525) çağrısı bir SET isteği olur, seq numarası alır'},
  {m:['hproto'],s:'ok',t:'protocol: başlık + payload + CRC-16 ile paket kurulur'},
  {m:['hlink'],s:'chg',ms:'K12',t:'link: paket COBS ile kodlanır, 0x00 ayırıcıyla seri porta yazılır'},
  {m:['transport'],s:'ok',t:'Kablo ve host_transport: UART 921600 baud, baytlar DMA ile rx_ring\'e düşer'},
@@ -363,9 +363,9 @@ const MS=[
   ['ok','Timer paylaşım kuralları hardware/ dosyasında'],['ok','[U] Prescaler/ARR hata tablosu: en kötü %0.059'],
   ['ok','[H] PWM→capture 10 Hz–100 kHz, frekans < %0.1, duty < %1: ölçülen %0.0006 ve 0.03 puan (PE9 → PB11)'],['ok','[H] Çakışan frekans isteği reddedilir']]},
  {id:'M4',t:'Host yapılandırma katmanı',m:['config','cli'],items:[
-  ['plan','pydantic şemaları: hardware, profile'],['plan','Validator, anlaşılır hata mesajları'],
-  ['plan','Ölçekleme: birim ↔ V/Hz, NTC tablosu'],['plan','minihil apply: doğrula → CONFIGURE → GET_CONFIG karşılaştır'],
-  ['plan','profiles/loopback.yaml'],['plan','[U] Her kural için negatif test'],['plan','[H] Loopback profili birebir geri okunur']]},
+  ['ok','pydantic şemaları: hardware, profile'],['ok','Validator, anlaşılır hata mesajları'],
+  ['ok','Ölçekleme: birim ↔ V/Hz, NTC tablosu'],['ok','minihil apply: doğrula → CONFIGURE → GET_CONFIG karşılaştır'],
+  ['ok','profiles/loopback.yaml'],['ok','[U] Her kural için negatif test'],['ok','[H] Loopback profili birebir geri okunur (UART)']]},
  {id:'M5',t:'Test runner ve raporlama',m:['runner','cli','config'],items:[
   ['plan','Testcase YAML formatı'],['plan','Runner: adım, kriter, ölçüm kaydı, timeout'],
   ['plan','HTML + JUnit rapor, izlenebilirlik'],['plan','minihil run testcases/loopback/'],
@@ -405,8 +405,8 @@ const CT=[
 
 const LY=[
  ['testcases/ecu_x/fan_control.yaml','"COOLANT_TEMP = 90 °C" → "FAN_OUT aktif mi?"','runner ⏳ M5'],
- ['profiles/ecu_x.yaml','COOLANT_TEMP → AO1, NTC tablosu (°C → V) · FAN_OUT → DI3','config ⏳ M4'],
- ['hardware/stm32f407_disco.yaml','AO1 → DAC1_OUT1 (PA4), 0–3.3 V · DI3 → PB1, giriş','validator ⏳ M2–M4'],
+ ['profiles/ecu_x.yaml','COOLANT_TEMP → PA4, NTC tablosu (°C → V) · FAN_OUT → PB1','config ✅ M4'],
+ ['hardware/stm32f407_disco.yaml','PA4: DAC kanal 1, 0–3.0 V · PB1: GPIO, ADC, PWM','validator ✅ M4'],
  ['firmware: channels + backend','PA4 analog mod, DAC kanal 1 açık, pin yalnız burada','✅ M2 kartta doğrulandı']
 ];
 
@@ -424,7 +424,8 @@ const KR=[
  ['K11','✅ Host bağlantısı varsayılan UART; USB CDC derleme seçeneği.'],
  ['K12','⏳ Soyutlama paket seviyesinde: akışta COBS, CAN\'de ISO-TP. Kod CAN\'li kartla.'],
  ['K13','✅ Kanal modeli: MCU pin kodu, ham sayım, atomik yapılandırma, çıkışlar yalnız ENABLE_OUTPUTS ile açılır.'],
- ['K14','✅ Timer kanalları: pin başına sabit timer, aynı timer aynı frekans, 2 frekans girişi (32 bit, DMA).']
+ ['K14','✅ Timer kanalları: pin başına sabit timer, aynı timer aynı frekans, 2 frekans girişi (32 bit, DMA).'],
+ ['K15','✅ Profil formatı: sinyal başına tip ve pin, front_ends ön devreleri, points birim tablosu, zorunlu başlangıç değeri.']
 ];
 
 const svg=document.getElementById('dia');
@@ -486,17 +487,17 @@ function renderMs(){
  document.getElementById('mslist').innerHTML=MS.map(x=>{
   const live=x.items.filter(i=>i[0]!=='drop'),d=live.filter(i=>i[0]==='ok').length,t=live.length;
   const s=d===t?'ok':'plan';
-  return `<details data-ms="${x.id}"${x.id==='M3'?' open':''}><summary><span class="id">${x.id}</span><span class="tt">${SY[s]} ${esc(x.t)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</span><span class="track"><span style="width:${100*d/t}%"></span></span><span class="n">${d}/${t}</span></summary><div class="body"><ul class="items">${x.items.map(itemRow).join('')}</ul></div></details>`;
+  return `<details data-ms="${x.id}"${x.id==='M4'?' open':''}><summary><span class="id">${x.id}</span><span class="tt">${SY[s]} ${esc(x.t)}${x.sub?`<small>${esc(x.sub)}</small>`:''}</span><span class="track"><span style="width:${100*d/t}%"></span></span><span class="n">${d}/${t}</span></summary><div class="body"><ul class="items">${x.items.map(itemRow).join('')}</ul></div></details>`;
  }).join('');
 }
 
 function renderStatic(){
  const st=M.filter(m=>!m.ext).map(stat);
  const c=k=>st.filter(x=>x.s===k).length;
- const m3=MS[3].items,m3d=m3.filter(i=>i[0]==='ok').length;
+ const m4=MS[4].items,m4d=m4.filter(i=>i[0]==='ok').length;
  document.getElementById('figs').innerHTML=[
   [`${c('ok')} ✅`,'modül tamamen kodda'],[`${c('chg')} 🔁`,'modül K12 ile değişecek'],[`${c('plan')} ⏳`,'modülde iş var'],
-  [`${m3d}/${m3.length}`,'M3 maddesi tamam'],['2/2','M3 donanım kriteri geçti']
+  [`${m4d}/${m4.length}`,'M4 maddesi tamam'],['1/1','M4 donanım kriteri geçti']
  ].map(([b,s])=>`<div class="fig"><b>${b}</b><span>${s}</span></div>`).join('');
  document.getElementById('contracts').innerHTML=CT.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td>${SY[r[2]]} ${esc(r[3])}</td></tr>`).join('');
  document.getElementById('layers').innerHTML=LY.map((r,i)=>`${i?'<div class="down" aria-hidden="true">↓</div>':''}<div class="layer"><span class="who">${esc(r[2])}</span><b><code>${esc(r[0])}</code></b><span>${esc(r[1])}</span></div>`).join('');
