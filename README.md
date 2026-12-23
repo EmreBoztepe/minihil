@@ -13,7 +13,7 @@ Mimari, kararlar ve milestone'lar için: [docs/IMPLEMENTATION_PLAN.md](docs/IMPL
 
 ## Durum
 
-**M4: Host yapılandırma katmanı.** ECU profilleri YAML ile yazılır, `minihil check` ile kartsız doğrulanır, `minihil apply` ile karta gönderilip geri okunur. Firmware UART (veya isteğe bağlı USB CDC) üzerinden protokol v1 komutlarını ve çalışma anında yapılandırılan `gpio_out`, `gpio_in`, `dac_out`, `adc_in`, `pwm_out`, `freq_in` kanallarını destekliyor. Heartbeat watchdog'u ve güvenli durum var. PC tarafında `hilctl ping | info | heartbeat | safe | configure | set | pwm | read | enable` var. M1 kabulü kartta UART ve USB CDC ile, M2 loopback kabulü ([docs/LOOPBACK.md](docs/LOOPBACK.md)) USB CDC ile geçti. M3 PWM → frekans loopback kabulü de USB CDC ile, M4 kabulü UART ile geçti. Sırada M5 (test runner ve raporlama) var.
+**M5: Test runner ve raporlama.** Testler YAML ile yazılır, `minihil run` ile kartta koşar ve HTML + JUnit raporu üretir. ECU profilleri de YAML ile yazılır, `minihil check` ile kartsız doğrulanır, `minihil apply` ile karta gönderilip geri okunur. Firmware UART (veya isteğe bağlı USB CDC) üzerinden protokol v1 komutlarını ve çalışma anında yapılandırılan `gpio_out`, `gpio_in`, `dac_out`, `adc_in`, `pwm_out`, `freq_in` kanallarını destekliyor. Heartbeat watchdog'u ve güvenli durum var. PC tarafında `hilctl ping | info | heartbeat | safe | configure | set | pwm | read | enable` var. M1 kabulü kartta UART ve USB CDC ile, M2 loopback kabulü ([docs/LOOPBACK.md](docs/LOOPBACK.md)) USB CDC ile geçti. M3 PWM → frekans loopback kabulü de USB CDC ile, M4 ve M5 kabulleri UART ile geçti. Sırada M6 (masaüstü GUI) var.
 
 ## Dizin yapısı
 
@@ -26,10 +26,11 @@ firmware/
   src/util/                 taşınabilir yardımcılar (rx_ring)
   vendor/                   CMSIS, STM32F4 HAL/LL v1.8.5, ST USB Device lib
   tests/                    host unit testleri (mock'larla)
-host/minihil/               Python paketi: hilctl (ham kanallar), minihil (ECU profilleri), config/ (şema, validator, ölçekleme)
+host/minihil/               Python paketi: hilctl (ham kanallar), minihil (ECU profilleri, testler), runner, report, config/ (şema, validator, ölçekleme)
 host/tools/                 PC tarafı doğrulama araçları
 hardware/                   HIL donanım tanımları (YAML): pinler, yetenekler, kart üstü bağlantılar
 profiles/                   ECU profilleri (YAML): ECU sinyali → HIL pini, ön devre, birim dönüşümü
+testcases/                  test case'leri (YAML): adımlar ve beklenen değerler
 docs/                       plan ve tasarım dokümanları
 ```
 
@@ -88,6 +89,19 @@ python -m unittest discover -s host/tests -v
 | `hilctl safe COM5` | Tüm çıkışları hemen güvenli duruma alır (`RESET_TO_SAFE`) |
 | `minihil check profiles/loopback.yaml` | Profili kartsız doğrular, bütün hata ve uyarıları listeler |
 | `minihil apply profiles/loopback.yaml COM5` | Profili doğrular, karta gönderir, geri okuyup karşılaştırır. Çıkışlar `hilctl enable`'a kadar pasif kalır |
+| `minihil run testcases/loopback COM5` | Bir test dosyasını veya klasördeki bütün testleri koşar, raporu `reports/` altına yazar. Çıkış kodu: 0 hepsi geçti, 1 FAIL var, 2 kart hatası veya geçersiz dosya |
+
+Örnek test adımları (tam örnek: [testcases/loopback/smoke.yaml](testcases/loopback/smoke.yaml)):
+
+```yaml
+steps:
+  - set: {DAC1_OUT: 1.5}
+  - wait: 10 ms
+  - expect: {DAC1_SENSE: {value: 1.5, tolerance: 0.03}}
+```
+
+`testcases/loopback/intentional_fail.yaml` bilerek başarısız olur, bu yüzden loopback klasörünün
+beklenen sonucu 4 PASS ve 1 FAIL'dir.
 
 Varsayılan baud 921600'dür (`--baud` ile değiştirilir, firmware'deki `BOARD_HOST_UART_BAUD`
 ile aynı olmalı). USB CDC build'inde baud değeri önemsizdir.

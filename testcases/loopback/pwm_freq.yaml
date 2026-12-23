@@ -1,0 +1,48 @@
+# minihil test case: PWM output, measured by the frequency input.
+
+format: 0
+
+test:
+  id: pwm_freq
+  name: PWM to frequency input, wire W4
+  profile: loopback
+
+steps:
+  - name: Initial setting of the profile
+    expect:
+      PWM_SENSE: {value: 1000, tolerance_pct: 0.1}
+      PWM_SENSE.duty: {value: 25, tolerance: 1}
+    timeout: 500 ms
+
+  - name: Low frequency
+    set: {PWM_OUT: 100, PWM_OUT.duty: 10}
+  - expect:
+      PWM_SENSE: {value: 100, tolerance_pct: 0.1}
+      PWM_SENSE.duty: {value: 10, tolerance: 1}
+    timeout: 1 s
+
+  - name: High frequency
+    set: {PWM_OUT: 50000, PWM_OUT.duty: 90}
+  - expect:
+      PWM_SENSE: {value: 50000, tolerance_pct: 0.1}
+      PWM_SENSE.duty: {value: 90, tolerance: 1}
+    timeout: 500 ms
+
+  - name: Only the duty changes
+    set: {PWM_OUT.duty: 50}
+  - expect:
+      PWM_SENSE: {value: 50000, tolerance_pct: 0.1}
+      PWM_SENSE.duty: {value: 50, tolerance: 1}
+    timeout: 500 ms
+
+  - name: Stopped
+    set: {PWM_OUT: 0}
+  - expect: {PWM_SENSE: no_signal}
+    timeout: 2 s
+
+  - name: Restarted, the duty is kept
+    set: {PWM_OUT: 2000}
+  - expect:
+      PWM_SENSE: {value: 2000, tolerance_pct: 0.1}
+      PWM_SENSE.duty: {value: 50, tolerance: 1}
+    timeout: 500 ms

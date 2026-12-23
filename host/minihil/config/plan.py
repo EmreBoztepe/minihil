@@ -48,8 +48,12 @@ class Plan:
 def load_plan(profile_path: Path, hardware_dir: Path | None = None) -> Plan:
     """Load a profile and its hardware file, by default from ../hardware next to the profile's folder."""
     profile = load_model(profile_path, Profile)
+    return build_plan(profile, load_model(hardware_file(profile_path, profile, hardware_dir), Hardware))
+
+
+def hardware_file(profile_path: Path, profile: Profile, hardware_dir: Path | None = None) -> Path:
     directory = hardware_dir or profile_path.resolve().parent.parent / "hardware"
-    return build_plan(profile, load_model(directory / f"{profile.profile.hardware}.yaml", Hardware))
+    return directory / f"{profile.profile.hardware}.yaml"
 
 
 def build_plan(profile: Profile, hardware: Hardware) -> Plan:

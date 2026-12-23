@@ -1,0 +1,54 @@
+# minihil test case: every loopback wire once.
+#
+# Layer 3 of the configuration (K7): uses only signal names of the profile, never pins.
+# Values are in the unit the profile gives each signal.
+#
+# Run it with: minihil run testcases/loopback/smoke.yaml COM7
+
+format: 0
+
+test:
+  id: loopback_smoke
+  name: Loopback smoke test, wires W1-W4
+  profile: loopback                 # profiles/loopback.yaml
+
+# Before setup the runner applies the profile and enables the outputs, so every test starts
+# from the initial values of the profile.
+setup:
+  - set: {DAC1_OUT: 0.5, GPIO_OUT: low}
+  - wait: 10 ms
+
+# A failed expect does not stop the test: the report shows every step.
+steps:
+  - name: W1, voltage follows
+    set: {DAC1_OUT: 1.5}
+  - wait: 10 ms
+  - expect: {DAC1_SENSE: {value: 1.5, tolerance: 0.03}}       # 1.47..1.53 V
+
+  - name: W2, simulated sensor at half scale
+    set: {DAC2_OUT: 50}
+  - wait: 10 ms
+  - expect: {DAC2_SENSE: {min: 48.5, max: 51.5}}              # a range instead of value and tolerance
+
+  - name: W3, digital level
+    set: {GPIO_OUT: high}
+  - expect: {GPIO_SENSE: high}
+
+  - name: W4, frequency and duty change together
+    set: {PWM_OUT: 5000, PWM_OUT.duty: 40}
+  - expect:                                                   # all of them must hold at the same time
+      PWM_SENSE: {value: 5000, tolerance_pct: 0.1}            # 0.1 % of the value
+      PWM_SENSE.duty: {value: 40, tolerance: 1}               # percentage points
+    timeout: 500 ms                                           # repeat the reading until it passes or time is up
+
+  - name: W4, stopped signal is detected
+    set: {PWM_OUT: 0}
+  - expect: {PWM_SENSE: no_signal}
+    timeout: 2 s
+
+  - name: Final readings, for the report only
+    measure: [DAC1_SENSE, DAC2_SENSE, GPIO_SENSE]
+
+# Always runs, also after a failure. Then the runner puts the board into the safe state.
+teardown:
+  - set: {DAC1_OUT: 0.5, DAC2_OUT: 0, GPIO_OUT: low}

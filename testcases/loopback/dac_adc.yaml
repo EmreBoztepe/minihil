@@ -1,0 +1,44 @@
+# minihil test case: both DAC outputs, measured by the ADC over the DAC's linear range.
+
+format: 0
+
+test:
+  id: dac_adc
+  name: DAC to ADC sweep, wires W1 and W2
+  profile: loopback
+
+steps:
+  - name: Low end
+    set: {DAC1_OUT: 0.2, DAC2_OUT: 0}
+  - wait: 10 ms
+  - expect:
+      DAC1_SENSE: {value: 0.2, tolerance: 0.03}       # V
+      DAC2_SENSE: {value: 0, tolerance: 1.5}          # %, 1.5 points are 30 mV
+
+  - name: Lower half
+    set: {DAC1_OUT: 1.0, DAC2_OUT: 25}
+  - wait: 10 ms
+  - expect:
+      DAC1_SENSE: {value: 1.0, tolerance: 0.03}
+      DAC2_SENSE: {value: 25, tolerance: 1.5}
+
+  - name: Middle
+    set: {DAC1_OUT: 1.5, DAC2_OUT: 50}
+  - wait: 10 ms
+  - expect:
+      DAC1_SENSE: {value: 1.5, tolerance: 0.03}
+      DAC2_SENSE: {value: 50, tolerance: 1.5}
+
+  - name: Upper half
+    set: {DAC1_OUT: 2.0, DAC2_OUT: 75}
+  - wait: 10 ms
+  - expect:
+      DAC1_SENSE: {value: 2.0, tolerance: 0.03}
+      DAC2_SENSE: {value: 75, tolerance: 1.5}
+
+  - name: High end
+    set: {DAC1_OUT: 2.8, DAC2_OUT: 100}
+  - wait: 10 ms
+  - expect:
+      DAC1_SENSE: {value: 2.8, tolerance: 0.03}
+      DAC2_SENSE: {value: 100, tolerance: 1.5}

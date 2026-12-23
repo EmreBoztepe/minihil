@@ -1,6 +1,6 @@
 # minihil — Uygulama Planı ve Milestone'lar
 
-> Durum: v1.8 — 23 Aralık 2026 (M4 tamamlandı: host yapılandırma katmanı)
+> Durum: v1.9 — 23 Aralık 2026 (M5 tamamlandı: test runner ve raporlama)
 > Projenin mimari kararları ve yol haritası için tek geçerli kaynak bu dokümandır.
 
 ---
@@ -34,6 +34,7 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 | **K13** | **Kanal modeli (M2):** Kanal yapılandırması MCU pinini taşır (`u8 = port × 16 + pin`), ECU sinyali → pin eşlemesi host'ta `hardware/` ve `profiles/` dosyalarındadır. DAC/ADC değerleri kabloda **ham sayım**dır, voltaj dönüşümü ve kalibrasyon host'ta yapılır. Yapılandırma `CONFIG_BEGIN` → `CONFIG_CHANNEL` → `CONFIG_COMMIT` ile atomik uygulanır ve kartı güvenli duruma alır. Çıkışlar yalnız açık `ENABLE_OUTPUTS` komutuyla açılır, güvenli durumda çıkışa `SET` reddedilir. ADC istek anında N örnek alıp ortalar. Firmware yalnız kendi kullandığı pinleri reddeder, kart üstü bileşen uyarıları host'tadır. (16.12.2026, ayrıntılar PROTOCOL.md bölüm 8.5–8.12) | Pin eşlemesi değişince firmware değişmez (K1). Ham sayım, kalibrasyonu ve harici DAC'ları (M8) host'ta tek yerde tutar. Açık etkinleştirme, bağlantı koptuktan sonra geç gelen bir isteğin ECU'ya kontrolsüz sinyal göndermesini engeller (K9). İstek anında ADC basit ve ölçüm anı belli. Sürekli örnekleme gerekirse akış (EVENT) ile eklenir. |
 | **K14** | **Timer kanalları (M3):** Her PWM pininin timer'ı sabittir, 20 pin ve 6 bağımsız frekans vardır. Aynı timer'daki PWM'ler aynı frekansta olmak zorundadır, firmware uymayanı `TIMER_CONFLICT` ile reddeder. Frekans çalışırken `SET_PWM` ile değişir. `freq_in`, 32 bit TIM2 ve TIM5'te serbest koşan sayaç + DMA ile iki kenarı da kaydeder, aynı anda 2 giriş vardır (PB11/PB10 ve PA1/PA0). Kabloda ham timer sayımı gider. (22.12.2026, ayrıntılar PROTOCOL.md bölüm 8.13, 8.14 ve 10) | Sabit eşleme çakışma kuralını basit tutar. 32 bit sayaç geniş aralığı tek ayarla ölçer, DMA yüksek frekansta kenar kaçırmaz. TIM2'nin CH1/CH2'si UART host bağlantısıyla aynı DMA akışlarını kullandığı için CH3/CH4 seçildi. Daha çok giriş gerekirse 16 bit timer'lar beklenen frekans aralığı parametresiyle eklenir. |
 | **K15** | **Profil formatı (M4):** Profildeki her sinyal, kanal tipi ve MCU pini (`pin: PA4`) ile yazılır. Sinyal adları takma addır: repo herkese açık, ECU dokümanındaki pin isimleri yazılmaz. HIL pini ile ECU pini arasındaki devre `front_ends` altında tanımlanır: `gain` (ECU voltajı = HIL voltajı × gain) veya `switch` (pin yüksek = kontak kapalı). Birim dönüşümü `points` tablosudur (iki nokta lineer, çok nokta NTC). Çıkışların başlangıç değeri zorunludur, analog ve frekans çıkışları `limits_v` / `limits_hz` dışına sürülmez. Bilinmeyen veya tekrar eden anahtar hatadır. Validator bütün hataları birlikte listeler. (23.12.2026) | Discovery'de pin adı zaten kanal adıdır, ara ad katmanı bugün bir şey kazandırmaz. Karşılığında kart değişince profildeki pinler de değişir (K7'den sapma). M8'de I/O kartının `hardware/` dosyası `AO1` gibi kanal adları ve `front_ends` devrelerini taşıyacak, profiller o zaman bir kez güncellenir. |
+| **K16** | **Test formatı ve koşu kuralları (M5):** Bir dosya bir test, bir klasör bir test setidir. Adımlar `set`, `wait`, `expect`, `measure`. `expect` ya değer + `tolerance` / `tolerance_pct`, ya `min` / `max`, ya da `low` / `high` / `no_signal` alır. `timeout` verilirse koşul sağlanana kadar ölçüm tekrarlanır. PWM ve frekans sinyallerinin duty'si `SINYAL.duty` ile yazılır. Her test profili yeniden yükler ve başlangıç değerlerinden başlar. FAIL testi durdurmaz. ERROR (kart cevap vermedi, komutu reddetti veya kendiliğinden güvenli duruma geçti) kalan adımları atlar. `teardown` ikisinden sonra da denenir, test her durumda `RESET_TO_SAFE` ile biter. Bütün dosyalar port açılmadan doğrulanır. (23.12.2026) | Testler birbirinden bağımsız kalır. Yanlış ölçüm ile yapılamayan ölçüm karışmaz. Yazım hatası karta ulaşmaz. |
 
 ## 3. Mimari
 
@@ -162,7 +163,7 @@ Amaç: Host ile firmware arasında güvenilir, sürümlü komut/yanıt kanalı.
 - [x] [Protokol v1](PROTOCOL.md): COBS + CRC-16/CCITT çerçeveleme, başlık (sürüm, paket türü, komut tipi, seq, uzunluk) ve hata kodları. Gözden geçirildi ve kesinleşti (16.12.2026). Eklenen kurallar: yanıtlar yalnız sondan büyür (host fazlasını yok sayar), host bilinmeyen `kind`'ı yok sayar, istekler katıdır. Yeniden denemede komut ikinci kez çalışır: komutlar idempotent tasarlanır, olay tetikleyenler `op_id` taşır. Payload 255 baytta kalır, büyük veri komut seviyesinde parçalanır
 - [x] Host bağlantısı soyutlaması (K11): `host_transport.h`, transport'tan bağımsız `host_link` (komut yönlendirme), UART transport'u (USART2 + DMA, kesmesiz) ve USB CDC adaptörü. Varsayılan build UART (16.12.2026)
 - [x] Firmware: `cobs`, `crc16`, `frame`, `packet`, komut yönlendirmesi, `PING`, `GET_INFO` (fw sürümü, board id, protokol sürümü, MCU UID, kanal tipleri; kart kimliği `device_info.h` ile boards katmanından), `RESET_TO_SAFE` ve `HEARTBEAT` (çalışma süresi, güvenli durum, doyumlu CRC/çerçeve hata sayaçları). Komut işleme `commands.c`'de (16.12.2026)
-- [x] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme, protokol sürümü kontrolü, `heartbeat()`, `reset_to_safe()`), `hilctl ping | info | heartbeat | safe` (16.12.2026). Arka planda heartbeat gönderen yardımcı, runner/GUI ile (M5/M6) eklenecek
+- [x] Host: `minihil.device` (transport, framing, seq eşleme, timeout, yeniden deneme, protokol sürümü kontrolü, `heartbeat()`, `reset_to_safe()`), `hilctl ping | info | heartbeat | safe` (16.12.2026). Runner heartbeat'i kendi döngüsünden gönderir (M5). Arka planda gönderen yardımcı GUI ile (M6) eklenecek
 - [x] Güvenli durum ve heartbeat watchdog'u (K9): açılışta `POWER_ON`, zaman aşımında `HEARTBEAT_TIMEOUT`, `RESET_TO_SAFE` ile `HOST_REQUEST`, USB kopunca `LINK_DISCONNECT`. Turuncu LED güvenli durumu gösterir. M1'de çıkış kanalı olmadığı için yalnız durum tutulur; çıkışları pasife alma M2'de kanal yöneticisiyle bağlanır (16.12.2026)
 
 Kabul:
@@ -245,15 +246,17 @@ Kabul:
 > hatası 0. `vehicle_ecu.yaml` yalnız uygulandı, çıkışları açılmadı ve ECU bağlanmadı.
 
 #### M5 — Test runner ve raporlama
-- [ ] Testcase YAML formatı: `profile`, `setup`, `steps` (`set`, `wait`, `measure`, `expect` + tolerans, `timeout`), `teardown`
-- [ ] Runner: adım yürütme, kriter değerlendirme, her adımda ölçülen değerlerin kaydı, hata/timeout ayrımı
-- [ ] Raporlar: HTML + JUnit XML. İzlenebilirlik: fw sürümü, protokol sürümü, hardware/profil/test dosya hash'leri, tarih
-- [ ] `minihil run testcases/loopback/`
-- [ ] `testcases/loopback/`: DAC→ADC, PWM→freq, GPIO testleri + kasıtlı başarısız bir örnek
+- [x] Testcase YAML formatı (K16): `profile`, `setup`, `steps` (`set`, `wait`, `measure`, `expect` + tolerans, `timeout`), `teardown`. Sinyal adı, yön, birim ve sınırlar profile göre koşudan önce denetlenir (23.12.2026, [U])
+- [x] Runner (`minihil.runner`): adım yürütme, kriter değerlendirme, her adımda ölçülen değerlerin kaydı, FAIL/ERROR ayrımı. Koşu boyunca 250 ms'de bir heartbeat gönderir, kart kendiliğinden güvenli duruma geçerse bunu fark eder (23.12.2026, [U] [H])
+- [x] Raporlar (`minihil.report`): HTML + JUnit XML. İzlenebilirlik: fw sürümü, protokol sürümü, kart UID'si, hardware/profil/test dosya hash'leri (SHA-256), tarih (23.12.2026, [U] [H])
+- [x] `minihil run testcases/loopback COM7`: rapor `reports/<tarih>_<ad>/` klasörüne yazılır (git dışında). Çıkış kodu: 0 hepsi geçti, 1 FAIL var, 2 ERROR veya kullanılamayan dosya (23.12.2026)
+- [x] `testcases/loopback/`: `dac_adc`, `pwm_freq`, `gpio`, `smoke` + kasıtlı başarısız `intentional_fail` (23.12.2026)
 
 Kabul:
-- [U] Runner, sahte (simüle) cihazla: PASS, FAIL, timeout, cihaz hatası senaryoları
-- [H] Loopback test seti CLI'dan koşar. Beklenen PASS'lar ve kasıtlı FAIL doğru raporlanır
+- [x] [U] Runner, sahte (simüle) cihazla: PASS, FAIL, timeout, cihaz hatası (reddedilen komut, susan kart, kendiliğinden güvenli duruma geçen kart, yanlış kart) senaryoları: `test_runner`, `test_testcase` (23.12.2026)
+- [x] [H] Loopback test seti CLI'dan koşar. Beklenen PASS'lar ve kasıtlı FAIL doğru raporlanır. 23.12.2026, UART (`f407-debug`, COM7), W1–W4 takılı: 9 koşunun hepsinde 4 PASS ve kasıtlı 1 FAIL, CRC/çerçeve hatası 0. Cevap vermeyen portta (COM3) ERROR ve çıkış kodu 2
+
+> Kartta denenmeyenler: koşu sırasında kablo çekme, Ctrl+C ve USB CDC build'i. İlk ikisi yalnız sahte cihazla test edildi.
 
 #### M6 — Masaüstü GUI v1 (PySide6)
 - [ ] Bağlantı paneli: port seçimi, cihaz bilgisi, heartbeat durumu
@@ -335,7 +338,10 @@ CDC üzerinden geçti (22.12.2026).
 M4 tamamlandı: YAML şemaları, validator, ölçekleme ve `minihil apply` unit testlerden geçiyor. Loopback
 profili kartta UART üzerinden uygulandı ve birebir geri okundu (23.12.2026).
 
-Sıradaki iş M5: testcase YAML formatı, runner ve raporlama.
+M5 tamamlandı: test formatı, runner ve HTML/JUnit raporları unit testlerden geçiyor. Loopback test seti
+kartta UART üzerinden koştu, 4 test geçti ve kasıtlı hatalı test FAIL olarak raporlandı (23.12.2026).
 
-PL2303HXA UART çevirici 22.12.2026'da USB'de tanınmıyordu, 23.12.2026'da yeniden COM7 olarak görünüyor
-ve M4 kabulü onunla hatasız yapıldı. Arıza tekrarlarsa USB build (`f407-usb-debug`, CN5) kullanılır.
+Sıradaki iş M6: PySide6 masaüstü GUI v1. Faz 1 (MVP) onunla biter.
+
+PL2303HXA UART çevirici 22.12.2026'da USB'de tanınmıyordu, 23.12.2026'da yeniden COM7 olarak görünüyor.
+M4 ve M5 kabulleri onunla hatasız yapıldı. Arıza tekrarlarsa USB build (`f407-usb-debug`, CN5) kullanılır.

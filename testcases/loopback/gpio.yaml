@@ -1,0 +1,24 @@
+# minihil test case: digital output to digital input.
+
+format: 0
+
+test:
+  id: gpio
+  name: GPIO loopback, wire W3
+  profile: loopback
+
+steps:
+  - name: Initial level of the profile
+    expect: {GPIO_SENSE: low}
+  - set: {GPIO_OUT: high}
+  - expect: {GPIO_SENSE: high}
+  - set: {GPIO_OUT: low}
+  - expect: {GPIO_SENSE: low}
+
+  - name: Level holds while the outputs stay on
+    set: {GPIO_OUT: high}
+  - wait: 1500 ms                     # longer than the board's watchdog time
+  - expect: {GPIO_SENSE: high}
+
+teardown:
+  - set: {GPIO_OUT: low}

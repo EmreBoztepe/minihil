@@ -213,3 +213,13 @@ hilctl safe COM6
 **Kabul:** 10 Hz–100 kHz ve %10–%90 duty taramasında frekans hatası < %0.1, duty hatası < 1 yüzde
 puanı. Her adımda yeni değerden sonra `periods + 1` periyot beklenir. Hata, istenen değere göre
 hesaplanır. PE9 ve PB11 aynı kristalden beslenir, bu yüzden kristalin mutlak hatası ölçülmez.
+
+## 8. Otomatik loopback testi (M5)
+
+W1–W4 takılıyken bütün kablolar tek komutla test edilir:
+
+```powershell
+minihil run testcases/loopback COM5
+```
+
+Beklenen sonuç 4 PASS ve 1 FAIL'dir. FAIL, bilerek yanlış değer bekleyen `intentional_fail` testidir.

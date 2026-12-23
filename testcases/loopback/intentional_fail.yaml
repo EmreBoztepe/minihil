@@ -1,0 +1,20 @@
+# minihil test case that FAILS ON PURPOSE: shows that a wrong value is found and reported.
+# The board is fine if exactly the two steps marked "wrong" fail.
+
+format: 0
+
+test:
+  id: intentional_fail
+  name: Intentional failure, must be reported as FAIL
+  profile: loopback
+
+steps:
+  - set: {DAC1_OUT: 1.0}
+  - wait: 10 ms
+  - name: Wrong voltage expected
+    expect: {DAC1_SENSE: {value: 2.0, tolerance: 0.03}}
+  - name: Wrong frequency expected, runs into the timeout
+    expect: {PWM_SENSE: {value: 1500, tolerance_pct: 1}}
+    timeout: 300 ms
+  - name: Correct voltage, the test goes on after a failure
+    expect: {DAC1_SENSE: {value: 1.0, tolerance: 0.03}}

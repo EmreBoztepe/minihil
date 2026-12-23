@@ -2,6 +2,9 @@
 firmware/build/
 build/
 
+# Test reports of minihil run
+reports/
+
 # Python
 __pycache__/
 *.py[cod]
