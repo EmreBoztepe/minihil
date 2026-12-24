@@ -2,9 +2,8 @@ from time import monotonic
 import unittest
 
 from gui_case import WindowCase
-from test_testcase import LOOPBACK_TESTS
+from test_testcase import shipped_cases
 
-from minihil.config import load_cases
 from minihil.device import Device
 from minihil.runner import Outcome, Runner
 from minihil_gui.__main__ import build_window
@@ -16,7 +15,7 @@ class DemoBoardTests(unittest.TestCase):
     def test_behaves_like_the_real_loopback_board(self):
         """The repository's loopback tests end as on the hardware: all pass but the intended failure."""
         runner = Runner(Device(DemoBoard()))
-        for case in load_cases(LOOPBACK_TESTS):
+        for case in shipped_cases():
             with self.subTest(case=case.id):
                 expected = Outcome.FAIL if case.id == "intentional_fail" else Outcome.PASS
                 result = runner.run(case)

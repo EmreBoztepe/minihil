@@ -2,6 +2,8 @@
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from time import monotonic
 
 import serial
@@ -12,6 +14,8 @@ from minihil.apply import ApplyError, apply_plan
 from minihil.config import Plan
 from minihil.device import Device, DeviceError
 from minihil.protocol import CHANNEL_REASON_NAMES, DeviceInfo
+from minihil.report import RunInfo, write_reports
+from minihil.runner import Runner
 
 WATCHDOG_MS = 1000
 HEARTBEAT_MS = 250
@@ -57,13 +61,19 @@ class DeviceWorker(QObject):
     driven = Signal(int, str)  # channel index, why the board refused the value or empty
     refused = Signal(str)  # why the board refused another request
     sampled = Signal(float, object)  # monotonic time, readings by channel index
+    test_started = Signal(int)  # index in TestRun.cases
+    test_step = Signal(int, object)  # index, StepResult
+    test_done = Signal(int, object)  # index, CaseResult
+    tests_finished = Signal(object, str)  # report folder or None, why there is no report
     closed = Signal(str)  # why the link is closed, empty if the user asked for it
 
     def __init__(self, open_port: Callable[..., serial.Serial] = open_serial,
-                 find_ports: Callable[[], Iterable] = list_ports.comports) -> None:
+                 find_ports: Callable[[], Iterable] = list_ports.comports, report_notice: str = "") -> None:
         super().__init__()
         self._open_port = open_port
         self._find_ports = find_ports
+        self._report_notice = report_notice
+        self._port_name = ""
         self._baud = 0
         self._scan = Scan({})
         self._known: set[str] = set()  # USB ports present at the last look
@@ -153,6 +163,7 @@ class DeviceWorker(QObject):
         except _LINK_ERRORS as error:
             self._close(f"Karta bağlanılamadı: {error}")
             return
+        self._port_name = port_name
         self.connected.emit(info)
         self._timer.start()
         self._beat()
@@ -260,6 +271,46 @@ class DeviceWorker(QObject):
                 self.refused.emit(f"Ölçüm durdu, profili yeniden yükle: {_refusal(error)}")
         else:
             self.sampled.emit(time, readings)
+
+    # ---- Tests ----
+
+    @Slot(object)
+    def run_tests(self, run) -> None:
+        """Run the cases of a TestRun one after another. Occupies this thread until the end: only run.stop
+        is noticed meanwhile. The runner feeds the watchdog and leaves the board safe after every case."""
+        if self._device is None:
+            self.tests_finished.emit(None, "Kart bağlı değil, testler koşmadı.")
+            return
+        report, problem = None, "Testler beklenmeyen bir hatayla durdu, rapor yazılmadı."
+        self._timer.stop()
+        had_plan = self._plan is not None
+        self._forget_plan()
+        if had_plan:
+            self.no_profile.emit("Testler karta kendi profillerini yükledi. Elle sürmek için profili yeniden yükle.")
+        try:
+            report, problem = self._run_cases(run)
+        finally:
+            self.tests_finished.emit(report, problem)
+            self._timer.start()
+            self._beat()
+
+    def _run_cases(self, run) -> tuple[Path | None, str]:
+        device, started, retries = self._device, datetime.now().astimezone(), self._device.retries
+        results = []
+        runner = Runner(device, on_step=lambda step: self.test_step.emit(len(results), step),
+                        on_status=lambda status: self.status.emit(status, device.retries), stop=run.stop.is_set)
+        for index, case in enumerate(run.cases):
+            self.test_started.emit(index)
+            result = runner.run(case)
+            results.append(result)
+            self.test_done.emit(index, result)
+            if result.stopped:
+                break
+        info = RunInfo(run.path, self._port_name, started, runner.info, device.retries - retries, self._report_notice)
+        try:
+            return write_reports(run.report_dir, info, results), ""
+        except OSError as error:
+            return None, f"Testler koştu ama rapor yazılamadı: {error}"
 
     def _forget_plan(self) -> None:
         self._sampler.stop()

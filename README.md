@@ -13,7 +13,7 @@ Mimari, kararlar ve milestone'lar için: [docs/IMPLEMENTATION_PLAN.md](docs/IMPL
 
 ## Durum
 
-**M5: Test runner ve raporlama.** Testler YAML ile yazılır, `minihil run` ile kartta koşar ve HTML + JUnit raporu üretir. ECU profilleri de YAML ile yazılır, `minihil check` ile kartsız doğrulanır, `minihil apply` ile karta gönderilip geri okunur. Firmware UART (veya isteğe bağlı USB CDC) üzerinden protokol v1 komutlarını ve çalışma anında yapılandırılan `gpio_out`, `gpio_in`, `dac_out`, `adc_in`, `pwm_out`, `freq_in` kanallarını destekliyor. Heartbeat watchdog'u ve güvenli durum var. PC tarafında `hilctl ping | info | heartbeat | safe | configure | set | pwm | read | enable` var. M1 kabulü kartta UART ve USB CDC ile, M2 loopback kabulü ([docs/LOOPBACK.md](docs/LOOPBACK.md)) USB CDC ile geçti. M3 PWM → frekans loopback kabulü de USB CDC ile, M4 ve M5 kabulleri UART ile geçti. M6 (masaüstü GUI) sürüyor: Bağlantı ve Canlı kanallar ekranları hazır, henüz gerçek kartta denenmedi.
+**M5: Test runner ve raporlama.** Testler YAML ile yazılır, `minihil run` ile kartta koşar ve HTML + JUnit raporu üretir. ECU profilleri de YAML ile yazılır, `minihil check` ile kartsız doğrulanır, `minihil apply` ile karta gönderilip geri okunur. Firmware UART (veya isteğe bağlı USB CDC) üzerinden protokol v1 komutlarını ve çalışma anında yapılandırılan `gpio_out`, `gpio_in`, `dac_out`, `adc_in`, `pwm_out`, `freq_in` kanallarını destekliyor. Heartbeat watchdog'u ve güvenli durum var. PC tarafında `hilctl ping | info | heartbeat | safe | configure | set | pwm | read | enable` var. M1 kabulü kartta UART ve USB CDC ile, M2 loopback kabulü ([docs/LOOPBACK.md](docs/LOOPBACK.md)) USB CDC ile geçti. M3 PWM → frekans loopback kabulü de USB CDC ile, M4 ve M5 kabulleri UART ile geçti. M6 (masaüstü GUI) sürüyor: Bağlantı, Canlı kanallar ve Testler ekranları hazır, henüz gerçek kartta denenmedi.
 
 ## Dizin yapısı
 
@@ -92,7 +92,9 @@ minihil-gui --demo   # kartsız: loopback kabloları takılı simüle kart, ger�
 
 Uygulama yalnız cevap veren miniHIL kartlarını listeler. Bunun için açılışta ve yeni bir USB seri port
 takılınca bütün USB seri portlarına kısa bir `GET_INFO` gönderir. **Canlı kanallar** ekranında bir ECU
-profili yüklenir, çıkışlar açılıp elle sürülür ve girişler grafikle izlenir.
+profili yüklenir, çıkışlar açılıp elle sürülür ve girişler grafikle izlenir. **Testler** ekranında bir
+klasördeki testler YAML yazmadan düzenlenir (adım ekleme, sürükleyerek sıralama, kanal ve değer seçme),
+seçilenler koşulur, adımlar canlı izlenir ve rapor (`reports/`) açılır.
 
 | Komut | Ne yapar |
 |---|---|

@@ -58,10 +58,13 @@ def _message(error: Any) -> str:
     return message if isinstance(value, (dict, list, Model)) else f"{message}, got {value!r}"
 
 
-def load_model(path: Path, model: type[ModelT]) -> ModelT:
-    """Read a YAML file into model. Raises ConfigError listing every schema violation."""
+def load_model(path: Path, model: type[ModelT], text: str | None = None) -> ModelT:
+    """Read a YAML file into model. Raises ConfigError listing every schema violation.
+
+    text replaces the content of the file, for example while it is being edited.
+    """
     try:
-        data = yaml.load(path.read_text(encoding="utf-8"), Loader=_UniqueKeyLoader)
+        data = yaml.load(path.read_text(encoding="utf-8") if text is None else text, Loader=_UniqueKeyLoader)
     except (OSError, UnicodeDecodeError) as error:
         raise ConfigError([Issue(ERROR, str(path), f"cannot read: {error}")]) from None
     except yaml.YAMLError as error:

@@ -5,12 +5,18 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QWidget
+
+from minihil.runner import Outcome
 
 GREEN = "#0F6E3F"
 RED = "#B3261E"
 GREY = "#A9B5C1"
+BLUE = "#0B5CAD"
 AMBER_FILL = "#FFD98A"
 NEUTRAL_FILL = "#EBEEF1"
+TEXT_GREY = "#4F5D6B"
+OUTCOME_COLORS = {Outcome.PASS: GREEN, Outcome.FAIL: RED, Outcome.ERROR: "#855000"}
 
 STYLE = """
 QWidget { font-family: "Segoe UI"; font-size: 15px; color: #16202B; }
@@ -52,12 +58,29 @@ QDoubleSpinBox { min-height: 34px; padding: 0 8px; border: 1px solid #A9B5C1; bo
 QDoubleSpinBox:focus { border: 2px solid #0B5CAD; }
 QDoubleSpinBox[pending="true"] { background: #FFD98A; border: 2px solid #855000; }
 QDoubleSpinBox:disabled { background: #F3F5F7; color: #4F5D6B; }
+QLineEdit { min-height: 34px; padding: 0 8px; border: 1px solid #A9B5C1; border-radius: 4px; background: #FFFFFF; }
+QLineEdit:focus { border: 2px solid #0B5CAD; }
+QLineEdit:disabled { background: #F3F5F7; color: #4F5D6B; }
 QComboBox { min-height: 36px; padding: 0 10px; border: 1px solid #A9B5C1; border-radius: 4px; background: #FFFFFF; }
 QComboBox:focus { border: 2px solid #0B5CAD; }
 QComboBox:disabled { background: #F3F5F7; color: #4F5D6B; }
 QComboBox::drop-down { border: 0; width: 30px; }
 QComboBox::down-arrow { image: url("CHEVRON"); width: 12px; height: 12px; }
 QComboBox QAbstractItemView { background: #FFFFFF; selection-background-color: #DCEAF8; selection-color: #16202B; }
+
+QDoubleSpinBox[inCell="true"], QComboBox[inCell="true"] { min-height: 28px; margin: 4px 3px; padding: 0 6px; }
+QComboBox[inCell="true"]::drop-down { width: 20px; }
+
+QTableWidget { border: 1px solid #D3DAE1; background: #FFFFFF; selection-background-color: #DCEAF8;
+               selection-color: #16202B; outline: 0; }
+QTableWidget::item { padding: 6px 8px; border-bottom: 1px solid #E6EAEE; }
+#steps::item { padding: 0; }  /* Qt would shrink the widgets in the cells by it */
+QTableWidget::item:selected { background: #DCEAF8; color: #16202B; }
+QHeaderView::section { background: #F3F5F7; color: #4F5D6B; font-size: 13px; font-weight: 600; padding: 8px;
+                       border: 0; border-bottom: 1px solid #D3DAE1; }
+#cell { padding: 0 8px; }
+#handle { padding: 0 4px 0 8px; font-weight: 600; color: #4F5D6B; }
+#dropLine { background: #0B5CAD; }
 
 #nav { background: #1D2935; }
 #nav QPushButton { min-height: 44px; padding: 0 14px; border: 0; border-radius: 4px; text-align: left;
@@ -74,6 +97,14 @@ ICONS = {
     "live": "M3 13h4l3-8 4 14 3-6h4",
     "tests": "M5 12l4 4 10-10",
 }
+
+
+def set_property(widget: QWidget, name: str, value: object) -> None:
+    """Change a property the style sheet selects by; it reads properties only when a widget is polished."""
+    if widget.property(name) != value:
+        widget.setProperty(name, value)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
 
 
 def icon(name: str) -> QIcon:

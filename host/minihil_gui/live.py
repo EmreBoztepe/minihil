@@ -11,6 +11,7 @@ from minihil.config.issues import WARNING
 from minihil.protocol import ADC_IN, DAC_OUT, FREQ_IN, GPIO_OUT, HeartbeatStatus
 
 from .connection import SAFE_STATE_TEXTS
+from .files import repository_folder
 from .plots import HISTORY_S, SignalPlot
 from .widgets import Card, NumberBox, Page, Slider
 
@@ -25,14 +26,6 @@ def format_value(value: float, unit: str) -> str:
         return f"{value:.6g} Hz"
     digits = 3 if unit == "V" else 1
     return f"{round(value, digits) + 0.0:.{digits}f} {unit}"  # + 0.0 turns -0.0 into 0.0
-
-
-def profiles_folder() -> Path:
-    """profiles/ of the repository, found from the working directory or from an editable install."""
-    for root in (Path.cwd(), *Path.cwd().parents, *Path(__file__).resolve().parents):
-        if (root / "profiles").is_dir() and (root / "hardware").is_dir():
-            return root / "profiles"
-    return Path.cwd()
 
 
 class OutputRow(QWidget):
@@ -177,9 +170,9 @@ class LivePage(Page):
 
     def __init__(self) -> None:
         super().__init__()
-        self._online = self._applying = self._driving = self._paused = False
+        self._online = self._applying = self._driving = self._paused = self._testing = False
         self._plan: Plan | None = None
-        self._folder = profiles_folder()
+        self._folder = repository_folder("profiles")
         self.rows: dict[int, OutputRow] = {}
         self.values: dict[int, QLabel] = {}
         self.checks: dict[int, QCheckBox] = {}
@@ -421,14 +414,20 @@ class LivePage(Page):
         self._say(text)
         self._update()
 
+    def show_testing(self, testing: bool) -> None:
+        """A test run owns the board: nothing can be loaded or driven by hand meanwhile."""
+        self._testing = testing
+        self._update()
+
     def _update(self) -> None:
-        self.load.setEnabled(self._online and not self._applying)
+        self.load.setEnabled(self._online and not self._applying and not self._testing)
         self.enable.setEnabled(self._plan is not None and bool(self.rows) and not self._driving
                                and not self._applying)
         for row in self.rows.values():
             row.setEnabled(self._driving and not self._applying)
         self.empty.setVisible(self._plan is None)
-        self.empty.setText("Profil karta gönderiliyor…" if self._applying else
+        self.empty.setText("Testler koşuyor, bitince profil yükleyebilirsin." if self._testing else
+                           "Profil karta gönderiliyor…" if self._applying else
                            "Bir ECU profili yükle. Karta gönderilir, çıkışlar sen açana kadar kapalı kalır."
                            if self._online else "Önce Bağlantı ekranından karta bağlan.")
 

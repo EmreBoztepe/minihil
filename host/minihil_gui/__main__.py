@@ -3,6 +3,7 @@
 import argparse
 import sys
 
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
 from .demo import DemoBoard, find_ports
@@ -13,7 +14,8 @@ from .worker import DeviceWorker
 def build_window(demo: bool) -> MainWindow:
     if not demo:
         return MainWindow()
-    return MainWindow(DeviceWorker(DemoBoard().open, find_ports), notice="DEMO: simüle kart, gerçek kart yok")
+    worker = DeviceWorker(DemoBoard().open, find_ports, "Simulated board (demo): not a result of real hardware")
+    return MainWindow(worker, notice="DEMO: simüle kart, gerçek kart yok")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -24,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(sys.argv[:1])
     app.setApplicationName("miniHIL")
     window = build_window(args.demo)
+    window.remember_sizes(QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "miniHIL", "gui"))
     window.show()
     return app.exec()
 

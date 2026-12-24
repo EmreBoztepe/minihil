@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from minihil.cli import DEFAULT_BAUDRATE
 from minihil.protocol import CHANNEL_TYPE_NAMES, DeviceInfo, HeartbeatStatus
 
-from .style import GREEN, RED
+from .style import GREEN, RED, set_property
 from .widgets import Card, Page
 from .worker import HEARTBEAT_MS, Scan
 
@@ -178,9 +178,7 @@ class ConnectionPage(Page):
 
     def _set_toggle(self, text: str, primary: bool) -> None:
         self.toggle.setText(text)
-        self.toggle.setProperty("primary", primary)
-        self.toggle.style().unpolish(self.toggle)  # a style sheet reads the property only when polished
-        self.toggle.style().polish(self.toggle)
+        set_property(self.toggle, "primary", primary)
 
     def _set_controls(self, enabled: bool) -> None:
         for widget in (self.port, self.baud, self.refresh):

@@ -4,10 +4,16 @@ import unittest
 
 import yaml
 
-from minihil.config import ConfigError, load_cases
+from minihil.config import Case, ConfigError, check_case, load_cases
 
 ROOT = Path(__file__).resolve().parents[2]
 LOOPBACK_TESTS = ROOT / "testcases" / "loopback"
+# By name, because users add tests of their own to this folder.
+SHIPPED_TESTS = [LOOPBACK_TESTS / f"{name}.yaml" for name in ("dac_adc", "gpio", "intentional_fail", "pwm_freq", "smoke")]
+
+
+def shipped_cases() -> list[Case]:
+    return [load_cases(path)[0] for path in SHIPPED_TESTS]  # finds profiles/ and hardware/ on its own
 
 
 def case_data(steps: list, case_id: str = "t", profile: str = "loopback", **top) -> dict:
@@ -38,12 +44,27 @@ class CaseFolder(unittest.TestCase):
 
 class LoadTests(CaseFolder):
     def test_repository_files(self):
-        cases = load_cases(LOOPBACK_TESTS)  # finds profiles/ and hardware/ on its own
+        cases = shipped_cases()
         self.assertEqual([case.id for case in cases],
                          ["dac_adc", "gpio", "intentional_fail", "pwm_freq", "loopback_smoke"])
-        self.assertTrue(all(case.plan is cases[0].plan for case in cases))
         self.assertEqual([file.role for file in cases[0].files], ["test case", "profile", "hardware"])
         self.assertEqual([note for case in cases for note in case.notes], [])
+
+    def test_cases_of_a_folder_share_their_plan(self):
+        for path in SHIPPED_TESTS:
+            self.write(path.read_text(encoding="utf-8"), path.name)
+        cases = self.load()
+        self.assertEqual(len(cases), len(SHIPPED_TESTS))
+        self.assertTrue(all(case.plan is cases[0].plan for case in cases))
+
+    def test_edited_text_is_checked_without_saving(self):
+        path = LOOPBACK_TESTS / "not_written.yaml"
+        text = yaml.safe_dump(case_data([{"expect": {"GPIO_SENSE": "low"}}]))
+        self.assertEqual(check_case(path, text).id, "t")
+        with self.assertRaises(ConfigError) as caught:
+            check_case(path, text.replace("GPIO_SENSE", "NOWHERE"))
+        self.assertIn("NOWHERE", str(caught.exception))
+        self.assertFalse(path.exists())
 
     def test_values_are_resolved(self):
         self.write(case_data([

@@ -25,6 +25,7 @@ class RunInfo:
     started: datetime
     device: DeviceInfo | None  # None: no test reached the device
     retries: int = 0  # requests resent on the host link
+    notice: str = ""  # shown prominently, for example that no real board was used
 
 
 def write_reports(directory: Path, run: RunInfo, results: Sequence[CaseResult]) -> Path:
@@ -36,11 +37,12 @@ def write_reports(directory: Path, run: RunInfo, results: Sequence[CaseResult]) 
 
 
 def _new_folder(directory: Path, name: str) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)  # fails here, not forever below, if directory is a file
     number = 1
     while True:
         folder = directory / (name if number == 1 else f"{name}_{number}")
         try:
-            folder.mkdir(parents=True)
+            folder.mkdir()
             return folder
         except FileExistsError:
             number += 1
@@ -56,6 +58,8 @@ def _traceability(run: RunInfo, results: Sequence[CaseResult]) -> list[tuple[str
     else:
         rows.append(("Board", "no answer"))
     rows.append(("Link retries", str(run.retries)))
+    if run.notice:
+        rows.insert(0, ("Notice", run.notice))
     files = dict.fromkeys(file for role in ("hardware", "profile", "test case") for result in results
                           for file in result.case.files if file.role == role)
     rows += [(f"SHA-256 {file.role} {file.path.name}", file.sha256) for file in files]
@@ -136,6 +140,7 @@ def html_report(run: RunInfo, results: Sequence[CaseResult]) -> str:
     trace = "".join(f"<tr><th>{escape(name)}</th><td><code>{escape(value)}</code></td></tr>"
                     for name, value in _traceability(run, results))
     title = f"{overall}: {run.path.resolve().stem}"
+    notice = f'<p class="ERROR"><b>{escape(run.notice)}</b></p>\n' if run.notice else ""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -146,7 +151,7 @@ def html_report(run: RunInfo, results: Sequence[CaseResult]) -> str:
 <body>
 <h1>{_verdict(overall)} {escape(run.path.resolve().stem)}</h1>
 <p class="dim">{len(results)} tests: {summary}. {run.started:%Y-%m-%d %H:%M:%S}</p>
-<h2>Tests</h2>
+{notice}<h2>Tests</h2>
 {"".join(map(_html_case, results))}
 <h2>Traceability</h2>
 <div class="scroll"><table>{trace}</table></div>

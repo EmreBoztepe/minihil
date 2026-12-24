@@ -1,4 +1,5 @@
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from datetime import datetime
 from hashlib import sha256
 from io import StringIO
@@ -9,14 +10,13 @@ from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 from minihil.__main__ import main
-from minihil.config import load_cases
 from minihil.device import Device
 from minihil.protocol import ADC_IN, DAC_OUT, ENABLE_OUTPUTS, ERROR, FREQ_IN, GPIO_OUT, HEARTBEAT, PWM_OUT, READ
 from minihil.protocol import RESET_TO_SAFE, RESPONSE, SET, SET_PWM
 from minihil.report import RunInfo, html_report, junit_report, write_reports
 from minihil.runner import Outcome, Runner
 from test_apply import ProfileFirmware
-from test_testcase import LOOPBACK_TESTS, ROOT, CaseFolder, case_data
+from test_testcase import LOOPBACK_TESTS, ROOT, CaseFolder, case_data, shipped_cases
 
 
 class LoopbackFirmware(ProfileFirmware):
@@ -109,7 +109,7 @@ class RunnerTests(RunnerCase):
         time = FakeTime()
         port = LoopbackFirmware()
         runner = Runner(Device(port), time.clock, time.pause)
-        results = {case.id: runner.run(case) for case in load_cases(LOOPBACK_TESTS)}
+        results = {case.id: runner.run(case) for case in shipped_cases()}
         self.assertEqual({name: str(result.outcome) for name, result in results.items()},
                          {"dac_adc": "PASS", "gpio": "PASS", "intentional_fail": "FAIL", "pwm_freq": "PASS",
                           "loopback_smoke": "PASS"})
@@ -201,6 +201,44 @@ class RunnerTests(RunnerCase):
         self.assert_made_safe()
 
 
+class ProgressTests(RunnerCase):
+    """What the desktop application uses: progress while a test runs, and stopping it."""
+
+    def run_until(self, stop_at_s: float, steps: list, **top):
+        self.port, self.time, self.seen, self.beats = LoopbackFirmware(), FakeTime(), [], []
+        runner = Runner(Device(self.port), self.time.clock, self.time.pause, self.seen.append, self.beats.append,
+                        lambda: self.time.now >= 100.0 + stop_at_s)
+        return runner.run(self.load(self.write(case_data(steps, **top)))[0])
+
+    def test_steps_and_heartbeats_are_reported(self):
+        result = self.run_until(99, [{"wait": "600 ms"}, {"expect": {"GPIO_SENSE": "low"}}])
+        self.assertEqual((result.outcome, result.stopped), (Outcome.PASS, False))
+        self.assertEqual(self.seen, result.steps)
+        self.assertEqual([status.is_safe for status in self.beats], [False, False])
+
+    def test_stop_during_a_wait(self):
+        result = self.run_until(0.5, [{"set": {"GPIO_OUT": "high"}}, {"wait": "60 s"}, {"set": {"DAC1_OUT": 1}}],
+                                teardown=[{"set": {"GPIO_OUT": "low"}}])
+        self.assertEqual([str(s.outcome) for s in result.steps], ["DONE", "NOT RUN", "NOT RUN", "NOT RUN"])
+        self.assertEqual((result.outcome, result.stopped), (Outcome.ERROR, True))
+        self.assertEqual(result.problems, ["Stopped by the user before the end"])
+        self.assertLess(result.duration_s, 0.6)
+        self.assertEqual(len(self.port.sent(SET)), 1)  # neither the next step nor the teardown
+        self.assert_made_safe()
+
+    def test_stop_during_an_expect(self):
+        result = self.run_until(0.5, [{"expect": {"GPIO_SENSE": "high"}, "timeout": "60 s"}])
+        self.assertEqual((result.outcome, result.stopped), (Outcome.ERROR, True))
+        self.assertLess(result.duration_s, 0.6)
+        self.assert_made_safe()
+
+    def test_stop_before_the_start_never_enables_the_outputs(self):
+        result = self.run_until(0, [{"expect": {"GPIO_SENSE": "low"}}])
+        self.assertEqual((result.outcome, result.stopped), (Outcome.ERROR, True))
+        self.assertEqual(self.port.sent(ENABLE_OUTPUTS), [])
+        self.assert_made_safe()
+
+
 class ReportTests(RunnerCase):
     def results(self):
         good = self.run_steps([{"expect": {"GPIO_SENSE": "low"}}], case_id="good")
@@ -231,6 +269,14 @@ class ReportTests(RunnerCase):
         self.assertIn("1 <span class=\"verdict PASS\">PASS</span>, 1 <span class=\"verdict FAIL\">", page)
         self.assertEqual((page.count("<details>"), page.count("<details open>")), (1, 2))  # problems are unfolded
 
+    def test_notice(self):
+        run, results = self.results()
+        self.assertNotIn("Notice", html_report(run, results))
+        run = replace(run, notice="Simulated <board>")
+        self.assertIn("Simulated &lt;board&gt;", html_report(run, results).split("<table")[0])
+        properties = ET.fromstring(junit_report(run, results)).iter("property")
+        self.assertIn(("Notice", "Simulated <board>"), [(p.get("name"), p.get("value")) for p in properties])
+
     def test_control_characters_and_no_device(self):
         run, results = self.results()
         results[2].errors.append("bad \x00\x1b byte")
@@ -244,6 +290,11 @@ class ReportTests(RunnerCase):
         self.assertEqual(first.name, f"2026-01-02_030405_{self.folder.name}")
         self.assertEqual(second.name, first.name + "_2")
         self.assertEqual(sorted(p.name for p in second.iterdir()), ["junit.xml", "report.html"])
+
+    def test_file_in_place_of_the_report_folder(self):
+        run, results = self.results()
+        with self.assertRaises(FileExistsError):
+            write_reports(self.write("", "reports"), run, results)
 
 
 class RunCommandTests(CaseFolder):

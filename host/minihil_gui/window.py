@@ -1,6 +1,8 @@
 """Main window: status bar with the safe button, screen menu and the screens."""
 
-from PySide6.QtCore import QMetaObject, QSize, Qt, QThread, Signal
+from pathlib import Path
+
+from PySide6.QtCore import QMetaObject, QSettings, QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QScrollArea
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
@@ -10,6 +12,7 @@ from minihil.protocol import DeviceInfo, HeartbeatStatus
 from .connection import ConnectionPage, board_text
 from .live import LivePage
 from .style import AMBER_FILL, GREEN, GREY, NEUTRAL_FILL, RED, STYLE, icon
+from .tests_page import TestsPage, TestRun
 from .worker import DeviceWorker
 
 
@@ -26,10 +29,12 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(STYLE)
         self.resize(1360, 820)
         self._port_name = ""
+        self._settings: QSettings | None = None
         self._online = False
 
         self.connection = ConnectionPage()
         self.live = LivePage()
+        self.tests = TestsPage()
         self._worker = worker or DeviceWorker()
         self._thread = QThread(self)
         self._worker.moveToThread(self._thread)
@@ -51,8 +56,10 @@ class MainWindow(QMainWindow):
         self.connection.scan_requested.connect(self._worker.scan)
         self.connection.connect_requested.connect(self._remember_port)
         self.connection.connect_requested.connect(self._worker.open_link)
+        self.connection.disconnect_requested.connect(self.tests.stop)  # the worker listens only after a run
         self.connection.disconnect_requested.connect(self._worker.close_link)
         self._make_safe.connect(self._worker.make_safe)
+        self.safe.clicked.connect(self.tests.stop)
         self.safe.clicked.connect(self.live.stop_driving)
         self.safe.clicked.connect(self._make_safe)
         self.live.apply_requested.connect(self._worker.apply)
@@ -65,6 +72,12 @@ class MainWindow(QMainWindow):
         self._worker.sampled.connect(self.live.show_samples)
         self._worker.scanning.connect(self.connection.show_scanning)
         self._worker.scanned.connect(self.connection.show_scan)
+        self.tests.run_requested.connect(self._on_run)
+        self.tests.run_requested.connect(self._worker.run_tests)
+        self._worker.test_started.connect(self._on_test_started)
+        self._worker.test_step.connect(self.tests.show_step)
+        self._worker.test_done.connect(self.tests.show_test_done)
+        self._worker.tests_finished.connect(self._on_tests_finished)
         self._worker.connected.connect(self._on_connected)
         self._worker.status.connect(self._on_status)
         self._worker.closed.connect(self._on_closed)
@@ -105,7 +118,7 @@ class MainWindow(QMainWindow):
         column = QVBoxLayout(nav, spacing=4)
         column.setContentsMargins(10, 14, 10, 14)
         for text, name, page in (("Bağlantı", "connection", self.connection), ("Profil", "profile", None),
-                                 ("Canlı kanallar", "live", self.live), ("Testler", "tests", None)):
+                                 ("Canlı kanallar", "live", self.live), ("Testler", "tests", self.tests)):
             button = QPushButton(icon(name), f" {text}", checkable=True)
             button.setIconSize(QSize(20, 20))
             column.addWidget(button)
@@ -130,6 +143,7 @@ class MainWindow(QMainWindow):
         self._online = True
         self.connection.show_connected(info)
         self.live.show_connected()
+        self.tests.show_online(True)
         self._set_dot(GREEN)
         self.link.setText(f"{self._port_name}, {board_text(info)}")
         self.safe.setEnabled(True)
@@ -137,6 +151,8 @@ class MainWindow(QMainWindow):
     def _on_status(self, status: HeartbeatStatus, retries: int) -> None:
         self.connection.show_status(status, retries)
         self.live.show_status(status)
+        if self.tests.run:
+            return  # the tests switch the outputs on and off, faster than this label could follow
         self._set_outputs("Çıkışlar kapalı" if status.is_safe else "Çıkışlar AÇIK",
                           NEUTRAL_FILL if status.is_safe else AMBER_FILL)
 
@@ -148,9 +164,26 @@ class MainWindow(QMainWindow):
         self.live.show_no_profile(reason)
         self.profile.setText(_NO_PROFILE)
 
+    # ---- Tests ----
+
+    def _on_run(self, run: TestRun) -> None:
+        self.live.stop_driving()
+        self.live.show_testing(True)
+        self._set_outputs("Test koşuyor, çıkışlar sürülüyor", AMBER_FILL)
+
+    def _on_test_started(self, index: int) -> None:
+        self.tests.show_test_started(index)
+        self.profile.setText(f"Profil: {self.tests.run.cases[index].plan.profile.profile.id} (test)")
+
+    def _on_tests_finished(self, report: Path | None, error: str) -> None:
+        self.tests.show_finished(report, error)
+        self.live.show_testing(False)
+        self.profile.setText(_NO_PROFILE)
+
     def _on_closed(self, reason: str) -> None:
         self.connection.show_closed(reason)
         self.live.show_closed()
+        self.tests.show_online(False)
         self._show_offline(reason if self._online else "")
         self._online = False
 
@@ -169,8 +202,19 @@ class MainWindow(QMainWindow):
         self.outputs.setText(text)
         self.outputs.setStyleSheet(f"background: {fill}")
 
+    def remember_sizes(self, settings: QSettings) -> None:
+        """Use the panel and column sizes of the last time, and keep them when the window closes."""
+        self._settings = settings
+        self.tests.restore_sizes(settings)
+
     def closeEvent(self, event) -> None:
         """Leave the board in the safe state and the port closed."""
+        if not self.tests.confirm_discard():
+            event.ignore()
+            return
+        if self._settings:
+            self.tests.save_sizes(self._settings)
+        self.tests.stop()  # otherwise the next call would wait for the end of the run
         if self._thread.isRunning():
             QMetaObject.invokeMethod(self._worker, "shut_down", Qt.ConnectionType.BlockingQueuedConnection)
             self._thread.quit()

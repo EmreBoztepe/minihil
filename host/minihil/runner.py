@@ -10,14 +10,19 @@ from .apply import ApplyError, apply_plan
 from .config import Case
 from .config.testcase import EXPECT, MEASURE, NO_SIGNAL, PHASES, SET, Criterion, Step, Target
 from .device import Device, DeviceError
-from .protocol import ADC_IN, FREQ_IN, PWM_OUT, DeviceInfo
+from .protocol import ADC_IN, FREQ_IN, PWM_OUT, DeviceInfo, HeartbeatStatus
 
 # The board makes its outputs safe on its own if the runner stops for this long.
 _WATCHDOG_MS = 1000
 _HEARTBEAT_S = 0.25
 _POLL_S = 0.01  # pause between the readings of an expect with a timeout
+_STOP_POLL_S = 0.05  # longest pause before a stop request is noticed
 # TimeoutError and serial.SerialException are OSErrors.
 _DEVICE_ERRORS = (ApplyError, DeviceError, OSError)
+
+
+class _Stopped(Exception):
+    """The stop function asked to end the test."""
 
 
 class Outcome(StrEnum):
@@ -61,7 +66,8 @@ class CaseResult:
     started: datetime
     duration_s: float = 0.0
     steps: list[StepResult] = field(default_factory=list)
-    errors: list[str] = field(default_factory=list)  # device problems outside the steps
+    errors: list[str] = field(default_factory=list)  # device problems outside the steps, or that it was stopped
+    stopped: bool = False  # ended early on request: ERROR, because there is no verdict
 
     @property
     def outcome(self) -> Outcome:
@@ -84,14 +90,23 @@ class CaseResult:
 
 
 class Runner:
-    """Runs one case at a time. Each starts from the initial values of its profile and ends in the safe state."""
+    """Runs one case at a time. Each starts from the initial values of its profile and ends in the safe state.
+
+    on_step gets every step as soon as it is over, on_status every heartbeat answer. If stop returns
+    True, the test ends within a moment: the teardown is left out and the outputs are made safe.
+    """
 
     def __init__(self, device: Device, clock: Callable[[], float] = monotonic,
-                 pause: Callable[[float], None] = sleep) -> None:
+                 pause: Callable[[float], None] = sleep, on_step: Callable[[StepResult], None] | None = None,
+                 on_status: Callable[[HeartbeatStatus], None] | None = None,
+                 stop: Callable[[], bool] | None = None) -> None:
         self.info: DeviceInfo | None = None  # of the last case that reached the device
         self._device = device
         self._clock = clock
         self._pause = pause
+        self._on_step = on_step
+        self._on_status = on_status
+        self._stop = stop
         self._next_beat = 0.0
         self._pwm: dict[str, tuple[float, float]] = {}  # frequency in Hz (0: stopped) and duty in %
 
@@ -101,14 +116,18 @@ class Runner:
         ready = False
         try:
             try:
+                self._check_stop()
                 self._prepare(case)
                 ready = True
+            except _Stopped:
+                self._note_stop(result)
             except _DEVICE_ERRORS as error:
                 result.errors.append(f"The test could not start: {error}")
             # A failed expect does not stop the case, a device error does. The teardown runs after both.
             going = ready
             for phase in PHASES:
-                going = self._run_phase(result, phase, ready if phase == "teardown" else going, start)
+                going = self._run_phase(result, phase, ready and not result.stopped if phase == "teardown" else going,
+                                        start)
         finally:  # also on Ctrl+C
             try:
                 self._device.reset_to_safe()
@@ -129,7 +148,7 @@ class Runner:
     def _run_phase(self, result: CaseResult, phase: str, going: bool, start: float) -> bool:
         for number, step in enumerate(getattr(result.case, phase), 1):
             if not going:
-                result.steps.append(StepResult(phase, number, step, Outcome.NOT_RUN))
+                self._add(result, StepResult(phase, number, step, Outcome.NOT_RUN))
                 continue
             begin = self._clock()
             readings, message = (), ""
@@ -138,15 +157,33 @@ class Runner:
                 outcome = Outcome.DONE
                 if step.kind == EXPECT:
                     outcome = Outcome.PASS if all(reading.ok for reading in readings) else Outcome.FAIL
+            except _Stopped:
+                self._note_stop(result)
+                outcome, message, going = Outcome.NOT_RUN, "stopped", False
             except _DEVICE_ERRORS as error:
                 outcome, message, going = Outcome.ERROR, str(error), False
-            result.steps.append(StepResult(phase, number, step, outcome, readings, message,
-                                           begin - start, self._clock() - begin))
+            self._add(result, StepResult(phase, number, step, outcome, readings, message,
+                                         begin - start, self._clock() - begin))
         return going
+
+    def _add(self, result: CaseResult, step: StepResult) -> None:
+        result.steps.append(step)
+        if self._on_step:
+            self._on_step(step)
+
+    def _check_stop(self) -> None:
+        if self._stop and self._stop():
+            raise _Stopped
+
+    @staticmethod
+    def _note_stop(result: CaseResult) -> None:
+        result.stopped = True
+        result.errors.append("Stopped by the user before the end")
 
     # ---- Steps ----
 
     def _execute(self, step: Step) -> tuple[Reading, ...]:
+        self._check_stop()
         self._feed()
         if step.kind == SET:
             self._set(step)
@@ -203,10 +240,13 @@ class Runner:
     def _wait(self, seconds: float) -> None:
         end = self._clock() + seconds
         while True:
+            self._check_stop()
             self._feed()
             remaining = end - self._clock()
             if remaining <= 0:
                 return
+            if self._stop:
+                remaining = min(remaining, _STOP_POLL_S)
             self._pause(min(remaining, max(self._next_beat - self._clock(), 0.0)))
 
     def _feed(self) -> None:
@@ -215,6 +255,8 @@ class Runner:
             return
         status = self._device.heartbeat(_WATCHDOG_MS)
         self._next_beat = self._clock() + _HEARTBEAT_S
+        if self._on_status:
+            self._on_status(status)
         if status.is_safe:
             raise DeviceError(f"The board left the test, its outputs are off (safe state {status.safe_state_name})")
 

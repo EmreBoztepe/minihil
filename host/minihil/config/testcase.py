@@ -27,7 +27,8 @@ _DUTY = "duty"
 _DURATION = re.compile(r"(\d+(?:\.\d+)?) ?(ms|s)")
 
 
-def _seconds(value: Any) -> float:
+def parse_duration(value: Any) -> float:
+    """Seconds of a text such as 50 ms or 2 s. Raises ValueError."""
     match = _DURATION.fullmatch(value) if isinstance(value, str) else None
     seconds = float(match[1]) / (1000 if match[2] == "ms" else 1) if match else 0.0
     if seconds <= 0:
@@ -35,7 +36,7 @@ def _seconds(value: Any) -> float:
     return seconds
 
 
-Duration = Annotated[float, BeforeValidator(_seconds)]
+Duration = Annotated[float, BeforeValidator(parse_duration)]
 
 
 # ---- Schema ----
@@ -115,6 +116,19 @@ class Target:
     @property
     def unit(self) -> str:
         return "%" if self.duty else getattr(self.bound.signal, "unit", "")
+
+    @property
+    def words(self) -> tuple[str, ...]:
+        """The values of a digital signal; empty for a number."""
+        signal = self.bound.signal
+        if isinstance(signal, GpioOut):
+            return ("open", "closed") if signal.front_end else ("low", "high")
+        return ("low", "high") if isinstance(signal, GpioIn) else ()
+
+    @property
+    def can_stop(self) -> bool:
+        """no_signal may be expected."""
+        return isinstance(self.bound.signal, FreqIn) and not self.duty
 
 
 @dataclass(frozen=True)
@@ -205,6 +219,35 @@ def load_cases(path: Path, profiles_dir: Path | None = None, hardware_dir: Path 
     return cases
 
 
+def check_case(path: Path, text: str) -> Case:
+    """Check text as the content of the test file path, which need not exist. Raises ConfigError."""
+    return _load_case(path, _Profiles(None, None), text)
+
+
+def case_plan(path: Path, profile_id: str) -> Plan:
+    """The profile a test file at path would use. Raises ConfigError."""
+    return _Profiles(None, None).get(path, profile_id)[0]
+
+
+def profile_names(path: Path) -> list[str]:
+    """Profiles a test file at path can use, from the nearest profiles/ folder above it."""
+    for folder in path.resolve().parents:
+        if (folder / "profiles").is_dir():
+            return sorted(file.stem for file in (folder / "profiles").glob("*.yaml"))
+    return []
+
+
+def targets(plan: Plan, writing: bool) -> list[Target]:
+    """Everything a set (writing) or an expect or measure step can name."""
+    found = []
+    for bound in plan.signals:
+        if bound.channel.is_output == writing:
+            found.append(Target(bound))
+            if isinstance(bound.signal, (PwmOut, FreqIn)):
+                found.append(Target(bound, duty=True))
+    return found
+
+
 class _Profiles:
     """Loads each profile once, and reports the problems of a broken one once."""
 
@@ -248,9 +291,9 @@ def _one_based(where: str) -> str:
     return re.sub(rf"^({'|'.join(PHASES)})\.(\d+)", lambda m: f"{m[1]}[{int(m[2]) + 1}]", where)
 
 
-def _load_case(path: Path, profiles: _Profiles) -> Case:
+def _load_case(path: Path, profiles: _Profiles, text: str | None = None) -> Case:
     try:
-        file = load_model(path, _CaseFile)
+        file = load_model(path, _CaseFile, text)
     except ConfigError as error:
         raise ConfigError(_prefixed(path.name, error)) from None
     plan, sources = profiles.get(path, file.test.profile)
@@ -261,7 +304,9 @@ def _load_case(path: Path, profiles: _Profiles) -> Case:
     notes = ()
     if not any(step.kind == EXPECT for steps in phases for step in steps):
         notes = (Issue(WARNING, f"{path.name}: steps", "no expect: this test cannot fail"),)
-    return Case(file.test.id, file.test.name, plan, *phases, (SourceFile.of("test case", path), *sources), notes)
+    source = SourceFile.of("test case", path) if text is None else SourceFile("test case", path,
+                                                                              sha256(text.encode()).hexdigest())
+    return Case(file.test.id, file.test.name, plan, *phases, (source, *sources), notes)
 
 
 class _Builder:
@@ -281,13 +326,13 @@ class _Builder:
 
     def _step(self, where: str, step: _Step) -> Step:
         if step.wait is not None:
-            return Step(WAIT, step.name, f"wait {_duration(step.wait)}", step.wait)
+            return Step(WAIT, step.name, f"wait {duration_text(step.wait)}", step.wait)
         if step.set is not None:
             text = "set " + ", ".join(f"{key} = {_plain(value)}" for key, value in step.set.items())
             return Step(SET, step.name, text, writes=self._each(f"{where}.set", step.set, True, self._write))
         if step.expect is not None:
             criteria = self._each(f"{where}.expect", step.expect, False, self._criterion)
-            limit = f" within {_duration(step.timeout)}" if step.timeout else ""
+            limit = f" within {duration_text(step.timeout)}" if step.timeout else ""
             return Step(EXPECT, step.name, f"expect {', '.join(step.expect)}{limit}", step.timeout or 0.0,
                         criteria=criteria)
         targets = self._each(f"{where}.measure", dict.fromkeys(step.measure), False, lambda target, _: target)
@@ -323,11 +368,10 @@ class _Builder:
 
     def _write(self, target: Target, value: Any) -> Write:
         signal, scale = target.bound.signal, target.bound.scale
-        if isinstance(signal, GpioOut):
-            words = ("open", "closed") if signal.front_end else ("low", "high")
-            if value not in words:
-                raise ValueError(f"expected {' or '.join(words)}, got {value!r}")
-            return Write(target, words.index(value))
+        if target.words:
+            if value not in target.words:
+                raise ValueError(f"expected {' or '.join(target.words)}, got {value!r}")
+            return Write(target, target.words.index(value))
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"expected a number, got {value!r}")
         if target.duty:
@@ -343,15 +387,12 @@ class _Builder:
         return Write(target, hertz)
 
     def _criterion(self, target: Target, value: Any) -> Criterion:
-        signal = target.bound.signal
-        words = ("low", "high") if isinstance(signal, GpioIn) else ()
-        if isinstance(signal, FreqIn) and not target.duty:
-            words = (NO_SIGNAL,)
+        words = (NO_SIGNAL,) if target.can_stop else target.words
         if isinstance(value, str) and value in words:
             return Criterion(target, value, word=value)
-        if isinstance(signal, GpioIn) or not isinstance(value, dict):
+        if target.words or not isinstance(value, dict):
             forms = list(words)
-            if not isinstance(signal, GpioIn):
+            if not target.words:
                 forms += ["{value: ..., tolerance: ...}", "{min: ..., max: ...}"]
             raise ValueError(f"expected {' or '.join(forms)}, got {value!r}")
         accepted = parse_model(value, _Range)
@@ -388,7 +429,7 @@ def _range_text(accepted: _Range, unit: str) -> str:
     return f"{accepted.min:.10g} .. {accepted.max:.10g} {unit}"
 
 
-def _duration(seconds: float) -> str:
+def duration_text(seconds: float) -> str:
     return f"{seconds * 1000:.10g} ms" if seconds < 1 else f"{seconds:.10g} s"
 
 
