@@ -8,9 +8,18 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = ["pydantic==2.14.4", "pyserial==3.5", "PyYAML==6.0.5"]
 
+[project.optional-dependencies]
+gui = ["PySide6_Essentials==6.9.2"]
+
 [project.scripts]
 hilctl = "minihil.cli:main"
 minihil = "minihil.__main__:main"
 
+[project.gui-scripts]
+minihil-gui = "minihil_gui.__main__:main"
+
 [tool.setuptools]
-packages = ["minihil", "minihil.config"]
+packages = ["minihil", "minihil.config", "minihil_gui"]
+
+[tool.setuptools.package-data]
+minihil_gui = ["*.svg"]

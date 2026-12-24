@@ -13,7 +13,7 @@ Mimari, kararlar ve milestone'lar için: [docs/IMPLEMENTATION_PLAN.md](docs/IMPL
 
 ## Durum
 
-**M5: Test runner ve raporlama.** Testler YAML ile yazılır, `minihil run` ile kartta koşar ve HTML + JUnit raporu üretir. ECU profilleri de YAML ile yazılır, `minihil check` ile kartsız doğrulanır, `minihil apply` ile karta gönderilip geri okunur. Firmware UART (veya isteğe bağlı USB CDC) üzerinden protokol v1 komutlarını ve çalışma anında yapılandırılan `gpio_out`, `gpio_in`, `dac_out`, `adc_in`, `pwm_out`, `freq_in` kanallarını destekliyor. Heartbeat watchdog'u ve güvenli durum var. PC tarafında `hilctl ping | info | heartbeat | safe | configure | set | pwm | read | enable` var. M1 kabulü kartta UART ve USB CDC ile, M2 loopback kabulü ([docs/LOOPBACK.md](docs/LOOPBACK.md)) USB CDC ile geçti. M3 PWM → frekans loopback kabulü de USB CDC ile, M4 ve M5 kabulleri UART ile geçti. Sırada M6 (masaüstü GUI) var.
+**M5: Test runner ve raporlama.** Testler YAML ile yazılır, `minihil run` ile kartta koşar ve HTML + JUnit raporu üretir. ECU profilleri de YAML ile yazılır, `minihil check` ile kartsız doğrulanır, `minihil apply` ile karta gönderilip geri okunur. Firmware UART (veya isteğe bağlı USB CDC) üzerinden protokol v1 komutlarını ve çalışma anında yapılandırılan `gpio_out`, `gpio_in`, `dac_out`, `adc_in`, `pwm_out`, `freq_in` kanallarını destekliyor. Heartbeat watchdog'u ve güvenli durum var. PC tarafında `hilctl ping | info | heartbeat | safe | configure | set | pwm | read | enable` var. M1 kabulü kartta UART ve USB CDC ile, M2 loopback kabulü ([docs/LOOPBACK.md](docs/LOOPBACK.md)) USB CDC ile geçti. M3 PWM → frekans loopback kabulü de USB CDC ile, M4 ve M5 kabulleri UART ile geçti. M6 (masaüstü GUI) sürüyor: Bağlantı ekranı hazır, henüz gerçek kartta denenmedi.
 
 ## Dizin yapısı
 
@@ -27,6 +27,7 @@ firmware/
   vendor/                   CMSIS, STM32F4 HAL/LL v1.8.5, ST USB Device lib
   tests/                    host unit testleri (mock'larla)
 host/minihil/               Python paketi: hilctl (ham kanallar), minihil (ECU profilleri, testler), runner, report, config/ (şema, validator, ölçekleme)
+host/minihil_gui/           masaüstü uygulaması (PySide6): seri port worker'ı ve ekranlar
 host/tools/                 PC tarafı doğrulama araçları
 hardware/                   HIL donanım tanımları (YAML): pinler, yetenekler, kart üstü bağlantılar
 profiles/                   ECU profilleri (YAML): ECU sinyali → HIL pini, ön devre, birim dönüşümü
@@ -80,6 +81,16 @@ PC paketini kurmak ve kartsız host testlerini çalıştırmak için:
 python -m pip install ./host
 python -m unittest discover -s host/tests -v
 ```
+
+Masaüstü uygulaması için PySide6 de gerekir. GUI testleri PySide6 kurulu değilse atlanır:
+
+```powershell
+python -m pip install "./host[gui]"
+minihil-gui
+```
+
+Uygulama yalnız cevap veren miniHIL kartlarını listeler. Bunun için açılışta ve yeni bir USB seri port
+takılınca bütün USB seri portlarına kısa bir `GET_INFO` gönderir.
 
 | Komut | Ne yapar |
 |---|---|
