@@ -20,11 +20,17 @@ QLabel { background: transparent; }
 #header { background: #FFFFFF; border-bottom: 1px solid #D3DAE1; }
 #brand { font-size: 18px; font-weight: 700; }
 #muted { color: #4F5D6B; }
+#notice { padding: 6px 12px; border-radius: 4px; font-weight: 600; background: #7A3E9D; color: #FFFFFF; }
 #outputs { padding: 6px 12px; border-radius: 4px; font-weight: 600; }
 #title { font-size: 24px; font-weight: 600; }
 #cardTitle { font-size: 16px; font-weight: 600; }
 #card { background: #FFFFFF; border: 1px solid #D3DAE1; border-radius: 6px; }
 #message { color: #B3261E; font-weight: 600; }
+#warning { color: #855000; }
+#signal { font-family: "Consolas"; }
+#value { font-size: 18px; font-weight: 600; }
+#columnTitle { font-size: 13px; font-weight: 600; color: #4F5D6B; }
+#plotTitle { font-size: 14px; font-weight: 600; }
 
 QPushButton { min-height: 36px; padding: 0 16px; border: 1px solid #A9B5C1; border-radius: 4px;
               background: #FFFFFF; font-weight: 600; }
@@ -35,11 +41,17 @@ QPushButton[primary="true"] { background: #0B5CAD; border-color: #0B5CAD; color:
 QPushButton[primary="true"]:hover { background: #084785; }
 QPushButton[primary="true"]:focus { border: 2px solid #16202B; }
 QPushButton[primary="true"]:disabled { background: #9DBEDE; border-color: #9DBEDE; color: #FFFFFF; }
+QPushButton:checked { background: #DCEAF8; border-color: #0B5CAD; }
 #safe { min-height: 44px; padding: 0 20px; border: 0; background: #B13A08; color: #FFFFFF; font-weight: 700; }
 #safe:hover { background: #8F2E05; }
 #safe:focus { border: 2px solid #16202B; }
 #safe:disabled { background: #DDB5A3; color: #FFFFFF; }
 
+QDoubleSpinBox { min-height: 34px; padding: 0 8px; border: 1px solid #A9B5C1; border-radius: 4px;
+                 background: #FFFFFF; }
+QDoubleSpinBox:focus { border: 2px solid #0B5CAD; }
+QDoubleSpinBox[pending="true"] { background: #FFD98A; border: 2px solid #855000; }
+QDoubleSpinBox:disabled { background: #F3F5F7; color: #4F5D6B; }
 QComboBox { min-height: 36px; padding: 0 10px; border: 1px solid #A9B5C1; border-radius: 4px; background: #FFFFFF; }
 QComboBox:focus { border: 2px solid #0B5CAD; }
 QComboBox:disabled { background: #F3F5F7; color: #4F5D6B; }

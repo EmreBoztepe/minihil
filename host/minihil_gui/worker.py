@@ -2,19 +2,24 @@
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from time import monotonic
 
 import serial
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from serial.tools import list_ports
 
+from minihil.apply import ApplyError, apply_plan
+from minihil.config import Plan
 from minihil.device import Device, DeviceError
-from minihil.protocol import DeviceInfo
+from minihil.protocol import CHANNEL_REASON_NAMES, DeviceInfo
 
 WATCHDOG_MS = 1000
 HEARTBEAT_MS = 250
+SAMPLE_MS = 100  # how often the inputs of a loaded profile are read
 WATCH_MS = 1000  # how soon a plugged board is noticed
 
 _LINK_ERRORS = (DeviceError, OSError)  # TimeoutError and SerialException are OSErrors
+_SAFE_STATE_ERROR = 0x08
 _WATCHDOG_NOTE = "Kart, çıkışlarını en geç 1 saniye içinde kendisi kapatır."
 
 
@@ -39,13 +44,19 @@ def open_serial(name: str, baud: int, **options) -> serial.Serial:
 class DeviceWorker(QObject):
     """Finds boards, opens the link, keeps the board's watchdog fed and runs requests, one at a time.
 
-    Any failed request closes the link: the heartbeats stop and the board makes its outputs safe.
+    A request that gets no usable answer closes the link: the heartbeats stop and the board makes its
+    outputs safe. A request the board refuses with an error code is reported, the link stays.
     """
 
     scanning = Signal()
     scanned = Signal(object)  # Scan
     connected = Signal(object)  # DeviceInfo
     status = Signal(object, int)  # HeartbeatStatus, requests resent since connecting
+    applied = Signal(object)  # Plan the board holds now, outputs off
+    no_profile = Signal(str)  # why the board holds no known profile
+    driven = Signal(int, str)  # channel index, why the board refused the value or empty
+    refused = Signal(str)  # why the board refused another request
+    sampled = Signal(float, object)  # monotonic time, readings by channel index
     closed = Signal(str)  # why the link is closed, empty if the user asked for it
 
     def __init__(self, open_port: Callable[..., serial.Serial] = open_serial,
@@ -61,6 +72,10 @@ class DeviceWorker(QObject):
         self._timer = QTimer(self)  # a child moves to the worker's thread with it
         self._timer.setInterval(HEARTBEAT_MS)
         self._timer.timeout.connect(self._beat)
+        self._plan: Plan | None = None
+        self._sampler = QTimer(self)  # runs while a profile is loaded
+        self._sampler.setInterval(SAMPLE_MS)
+        self._sampler.timeout.connect(self._sample)
         self._watcher = QTimer(self)  # runs while no link is open
         self._watcher.setInterval(WATCH_MS)
         self._watcher.timeout.connect(self._watch)
@@ -166,6 +181,90 @@ class DeviceWorker(QObject):
         else:
             self._beat()  # show the new state now
 
+    # ---- Profile and channels ----
+
+    @Slot(object)
+    def apply(self, plan: Plan) -> None:
+        """Send a profile and read it back. Its outputs stay off until enable()."""
+        if self._device is None:
+            return
+        self._forget_plan()
+        try:
+            try:
+                apply_plan(self._device, plan)
+            except (ApplyError, DeviceError) as error:
+                if isinstance(error, DeviceError) and error.code is None:
+                    raise
+                self._device.reset_to_safe()  # the board may still hold and drive the previous profile
+                self.no_profile.emit(f"Profil yüklenemedi: {error}")
+                self._beat()
+                return
+        except _LINK_ERRORS as error:
+            self._close(f"Profil gönderilirken bağlantı koptu: {error}. {_WATCHDOG_NOTE}")
+            return
+        self._plan = plan
+        self.applied.emit(plan)
+        self._beat()
+        if self._device is not None:
+            self._sampler.start()
+
+    @Slot()
+    def enable(self) -> None:
+        if self._device is None or self._plan is None:
+            return
+        try:
+            self._device.enable_outputs()
+        except _LINK_ERRORS as error:
+            if _is_refusal(error):
+                self.refused.emit(f"Çıkışlar açılamadı: {_refusal(error)}")
+            else:
+                self._close(f"Çıkışlar açılırken bağlantı koptu: {error}. {_WATCHDOG_NOTE}")
+                return
+        self._beat()
+
+    @Slot(int, object)
+    def drive(self, index: int, command: tuple) -> None:
+        """Set an output: (raw value,), or (Hz, duty in %) for a PWM where 0 Hz stops the signal."""
+        if self._device is None or self._plan is None:
+            return
+        try:
+            if len(command) == 1:
+                self._device.set(index, command[0])
+            elif command[0]:
+                self._device.set_pwm(index, *command)
+            else:
+                self._device.set(index, 0)  # duty 0: no edges, and the timer keeps its frequency
+        except _LINK_ERRORS as error:
+            if _is_refusal(error):
+                self.driven.emit(index, _refusal(error))
+            else:
+                self._close(f"Bağlantı koptu: {error}. {_WATCHDOG_NOTE}")
+        else:
+            self.driven.emit(index, "")
+
+    @Slot()
+    def _sample(self) -> None:
+        if self._device is None or self._plan is None:
+            return
+        time = monotonic()
+        try:
+            readings = {channel.index: self._device.read(channel)
+                        for channel in self._plan.channels if not channel.is_output}
+        except _LINK_ERRORS as error:
+            if not _is_refusal(error):
+                self._close(f"Bağlantı koptu: {error}. {_WATCHDOG_NOTE}")
+                return
+            self._beat()  # a board that restarted has no channels: this finds out
+            if self._plan is not None:
+                self._sampler.stop()
+                self.refused.emit(f"Ölçüm durdu, profili yeniden yükle: {_refusal(error)}")
+        else:
+            self.sampled.emit(time, readings)
+
+    def _forget_plan(self) -> None:
+        self._sampler.stop()
+        self._plan = None
+
     @Slot()
     def _beat(self) -> None:
         if self._device is None:
@@ -175,6 +274,10 @@ class DeviceWorker(QObject):
         except _LINK_ERRORS as error:
             self._close(f"Bağlantı koptu: {error}. {_WATCHDOG_NOTE}")
         else:
+            if self._plan is not None and status.safe_state_name == "POWER_ON":
+                self._forget_plan()
+                self.no_profile.emit("Kart yeniden başladı ve profili unuttu. Beslemeyi kontrol edip profili "
+                                     "yeniden yükle.")
             self.status.emit(status, self._device.retries)
 
     @Slot()
@@ -184,11 +287,25 @@ class DeviceWorker(QObject):
 
     def _close(self, reason: str) -> None:
         self._timer.stop()
+        self._forget_plan()
         port, self._port, self._device = self._port, None, None
         if port is not None:
             _close_port(port)
         self.closed.emit(reason)
         self._watcher.start()
+
+
+def _is_refusal(error: Exception) -> bool:
+    """The board answered with an error code: the link works, only this request failed."""
+    return isinstance(error, DeviceError) and error.code is not None
+
+
+def _refusal(error: DeviceError) -> str:
+    if error.code == _SAFE_STATE_ERROR:
+        return "çıkışlar kapalı olduğu için kart değeri almadı."
+    if CHANNEL_REASON_NAMES.get(error.reason) == "TIMER_CONFLICT":
+        return "aynı timer'ı kullanan diğer PWM başka bir frekansta çalışıyor."
+    return f"kart reddetti: {error}"
 
 
 def _close_port(port: serial.Serial) -> None:

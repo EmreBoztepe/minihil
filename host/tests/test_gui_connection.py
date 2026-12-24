@@ -1,53 +1,12 @@
-import os
-from time import monotonic
-from types import SimpleNamespace
 import unittest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-try:
-    from PySide6.QtWidgets import QApplication
-except ImportError:
-    raise unittest.SkipTest("PySide6 is not installed: pip install ./host[gui]") from None
+from gui_case import WATCHDOG_OFF, WATCHDOG_ON, Board, GuiCase, WindowCase, port
 
 from serial import SerialException
 
 from minihil.protocol import ENABLE_OUTPUTS, GET_INFO, HEARTBEAT, RESET_TO_SAFE
 from minihil_gui.connection import ConnectionPage, format_uptime
-from minihil_gui.window import MainWindow
 from minihil_gui.worker import DeviceWorker, Scan
-from test_runner import LoopbackFirmware
-
-WATCHDOG_ON, WATCHDOG_OFF = b"\xE8\x03", b"\0\0"
-
-
-class Board(LoopbackFirmware):
-    """Simulated board on a port that can also be closed, go silent or be unplugged."""
-
-    def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
-        self.silent = self.unplugged = self.closed = False
-
-    @property
-    def dead(self) -> bool:
-        return self.silent
-
-    def write(self, data: bytes) -> int:
-        if self.unplugged:
-            raise SerialException("WriteFile failed")
-        return super().write(data)
-
-    def close(self) -> None:
-        self.closed = True
-
-
-def port(device: str, vid: int | None = 0x067B) -> SimpleNamespace:
-    return SimpleNamespace(device=device, vid=vid)
-
-
-class GuiCase(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.app = QApplication.instance() or QApplication([])
 
 
 class WorkerTests(GuiCase):
@@ -256,29 +215,7 @@ class ConnectionPageTests(GuiCase):
             self.assertEqual(format_uptime(ms), text)
 
 
-class WindowTests(GuiCase):
-    """The whole window with the worker in its real thread."""
-
-    def setUp(self) -> None:
-        self.board = Board()
-        self.present = [port("COM3", vid=None), port("COM7")]
-        self.window = MainWindow(DeviceWorker(lambda name, baud, **options: self.board, lambda: self.present))
-        self.addCleanup(self.window.close)
-        self.page = self.window.connection
-
-    def wait(self, condition) -> None:
-        deadline = monotonic() + 5
-        while not condition():
-            self.assertLess(monotonic(), deadline, "timed out")
-            self.app.processEvents()
-
-    def connect(self) -> None:
-        self.wait(self.page.toggle.isEnabled)  # the scan at start finds the board
-        self.assertEqual(self.page.port.count(), 1)
-        self.page.toggle.click()
-        self.assertFalse(self.page.toggle.isEnabled())  # no second request while the first runs
-        self.wait(lambda: self.window.safe.isEnabled() and "kapalı" in self.window.outputs.text())
-
+class WindowTests(WindowCase):
     def test_connect_make_safe_disconnect(self):
         self.assertFalse(self.window.safe.isEnabled())
         self.connect()

@@ -1,13 +1,14 @@
 """Connection screen: choose the port, see the board and the health of the link."""
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QPushButton
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from minihil.cli import DEFAULT_BAUDRATE
 from minihil.protocol import CHANNEL_TYPE_NAMES, DeviceInfo, HeartbeatStatus
 
 from .style import GREEN, RED
+from .widgets import Card, Page
 from .worker import HEARTBEAT_MS, Scan
 
 SAFE_STATE_TEXTS = {
@@ -35,14 +36,13 @@ def board_text(info: DeviceInfo) -> str:
     return info.board_name or f"Bilinmeyen kart (0x{info.board_id:04X})"
 
 
-class ConnectionPage(QWidget):
+class ConnectionPage(Page):
     connect_requested = Signal(str, int)  # port name, baud rate
     disconnect_requested = Signal()
     scan_requested = Signal(int)  # baud rate
 
     def __init__(self) -> None:
-        super().__init__(objectName="page")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        super().__init__()
         self._connected = False
         self._scanning = False
 
@@ -66,21 +66,21 @@ class ConnectionPage(QWidget):
             column.addStretch()
             column.addWidget(button)
             row.addLayout(column)
-        link = _Card()
+        link = Card()
         link.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         link.box.addLayout(row)
         link.box.addWidget(self.hint)
         link.box.addWidget(self.message)
 
         self.board, self.firmware, self.protocol, self.max_channels, self.types, self.uid = _values(6)
-        board = _Card("Kart")
+        board = Card("Kart")
         board.box.addLayout(_form(("Kart", self.board), ("Firmware", self.firmware), ("Protokol", self.protocol),
                                   ("Kanal sınırı", self.max_channels), ("Kanal tipleri", self.types),
                                   ("Seri kimlik (UID)", self.uid)))
         board.box.addStretch()
 
         self.heartbeat, self.uptime, self.safe_state, self.retries, self.errors = _values(5)
-        health = _Card("Bağlantı durumu")
+        health = Card("Bağlantı durumu")
         health.box.addLayout(_form(("Heartbeat", self.heartbeat), ("Kart çalışma süresi", self.uptime),
                                    ("Güvenli durum nedeni", self.safe_state),
                                    ("Yeniden denenen istek", self.retries),
@@ -92,12 +92,10 @@ class ConnectionPage(QWidget):
         cards = QHBoxLayout(spacing=16)
         cards.addWidget(board, 1)
         cards.addWidget(health, 1)
-        page = QVBoxLayout(self, spacing=16)
-        page.setContentsMargins(20, 20, 20, 20)
-        page.addWidget(QLabel("Bağlantı", objectName="title"))
-        page.addWidget(link)
-        page.addLayout(cards)
-        page.addStretch()
+        self.box.addWidget(QLabel("Bağlantı", objectName="title"))
+        self.box.addWidget(link)
+        self.box.addLayout(cards)
+        self.box.addStretch()
 
         self.refresh.clicked.connect(self.request_scan)
         self.toggle.clicked.connect(self._toggle)
@@ -214,15 +212,6 @@ def _scan_text(scan: Scan) -> str:
     if scan.busy:
         parts.append(f"{', '.join(scan.busy)} açılamadı, başka bir program kullanıyor olabilir.")
     return " ".join(parts) or "USB-TTL çeviriciyi veya kartın USB kablosunu tak, kart listeye kendiliğinden gelir."
-
-
-class _Card(QFrame):
-    def __init__(self, title: str = "") -> None:
-        super().__init__(objectName="card")
-        self.box = QVBoxLayout(self, spacing=12)
-        self.box.setContentsMargins(16, 16, 16, 16)
-        if title:
-            self.box.addWidget(QLabel(title, objectName="cardTitle"))
 
 
 def _labelled(text: str, field: QWidget) -> QVBoxLayout:

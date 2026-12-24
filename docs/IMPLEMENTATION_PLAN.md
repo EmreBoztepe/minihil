@@ -1,6 +1,6 @@
 # minihil — Uygulama Planı ve Milestone'lar
 
-> Durum: v1.10 — 24 Aralık 2026 (M6 başladı: GUI tasarımı ve Bağlantı ekranı)
+> Durum: v1.10 — 24 Aralık 2026 (M6 sürüyor: Bağlantı ve Canlı kanallar ekranları)
 > Projenin mimari kararları ve yol haritası için tek geçerli kaynak bu dokümandır.
 
 ---
@@ -35,7 +35,7 @@ STM32F407 Discovery tabanlı, ileride başka kartlara taşınabilen bir mini HIL
 | **K14** | **Timer kanalları (M3):** Her PWM pininin timer'ı sabittir, 20 pin ve 6 bağımsız frekans vardır. Aynı timer'daki PWM'ler aynı frekansta olmak zorundadır, firmware uymayanı `TIMER_CONFLICT` ile reddeder. Frekans çalışırken `SET_PWM` ile değişir. `freq_in`, 32 bit TIM2 ve TIM5'te serbest koşan sayaç + DMA ile iki kenarı da kaydeder, aynı anda 2 giriş vardır (PB11/PB10 ve PA1/PA0). Kabloda ham timer sayımı gider. (22.12.2026, ayrıntılar PROTOCOL.md bölüm 8.13, 8.14 ve 10) | Sabit eşleme çakışma kuralını basit tutar. 32 bit sayaç geniş aralığı tek ayarla ölçer, DMA yüksek frekansta kenar kaçırmaz. TIM2'nin CH1/CH2'si UART host bağlantısıyla aynı DMA akışlarını kullandığı için CH3/CH4 seçildi. Daha çok giriş gerekirse 16 bit timer'lar beklenen frekans aralığı parametresiyle eklenir. |
 | **K15** | **Profil formatı (M4):** Profildeki her sinyal, kanal tipi ve MCU pini (`pin: PA4`) ile yazılır. Sinyal adları takma addır: repo herkese açık, ECU dokümanındaki pin isimleri yazılmaz. HIL pini ile ECU pini arasındaki devre `front_ends` altında tanımlanır: `gain` (ECU voltajı = HIL voltajı × gain) veya `switch` (pin yüksek = kontak kapalı). Birim dönüşümü `points` tablosudur (iki nokta lineer, çok nokta NTC). Çıkışların başlangıç değeri zorunludur, analog ve frekans çıkışları `limits_v` / `limits_hz` dışına sürülmez. Bilinmeyen veya tekrar eden anahtar hatadır. Validator bütün hataları birlikte listeler. (23.12.2026) | Discovery'de pin adı zaten kanal adıdır, ara ad katmanı bugün bir şey kazandırmaz. Karşılığında kart değişince profildeki pinler de değişir (K7'den sapma). M8'de I/O kartının `hardware/` dosyası `AO1` gibi kanal adları ve `front_ends` devrelerini taşıyacak, profiller o zaman bir kez güncellenir. |
 | **K16** | **Test formatı ve koşu kuralları (M5):** Bir dosya bir test, bir klasör bir test setidir. Adımlar `set`, `wait`, `expect`, `measure`. `expect` ya değer + `tolerance` / `tolerance_pct`, ya `min` / `max`, ya da `low` / `high` / `no_signal` alır. `timeout` verilirse koşul sağlanana kadar ölçüm tekrarlanır. PWM ve frekans sinyallerinin duty'si `SINYAL.duty` ile yazılır. Her test profili yeniden yükler ve başlangıç değerlerinden başlar. FAIL testi durdurmaz. ERROR (kart cevap vermedi, komutu reddetti veya kendiliğinden güvenli duruma geçti) kalan adımları atlar. `teardown` ikisinden sonra da denenir, test her durumda `RESET_TO_SAFE` ile biter. Bütün dosyalar port açılmadan doğrulanır. (23.12.2026) | Testler birbirinden bağımsız kalır. Yanlış ölçüm ile yapılamayan ölçüm karışmaz. Yazım hatası karta ulaşmaz. |
-| **K17** | **GUI tasarımı (M6):** Tek pencere, solda dört ekranlık menü: Bağlantı, Profil, Canlı kanallar, Testler. Üst çubuk her ekranda portu, kartı, profili, çıkışların durumunu ve "Güvenli duruma al" düğmesini gösterir. Seri portun tek sahibi ayrı bir thread'deki worker'dır (`minihil_gui/worker.py`), 250 ms'de bir heartbeat gönderir. Başarısız olan her istek bağlantıyı kapatır ve heartbeat durur. Bağlantı kesilirken ve pencere kapanırken `RESET_TO_SAFE` gönderilir. Port listesinde yalnız `GET_INFO`'ya cevap veren miniHIL kartları görünür: açılışta, yeni bir USB seri port takılınca ve "Kartı ara" ile bütün USB seri portlarına (USB-TTL çevirici ve USB CDC) sorulur, USB olmayan portlara sorulmaz. Test düzenleme v1'de YAML metni üzerindendir, form yoktur. Arayüz dili Türkçedir. (24.12.2026, ekranların içeriği M6 bölümünde) | Pencere takılsa da heartbeat aksamaz. `Device` aynı anda tek istek taşır, tek sahip kilit gerektirmez. Heartbeat durunca kart çıkışlarını kendisi kapatır (K9), böylece belirsiz bir hatanın sonucu her zaman güvenli durumdur. Çeviricinin USB kimliği kartı tanıtmaz, kartı yalnız kendi cevabı tanıtır. `GET_INFO` kartın durumunu değiştirmez. |
+| **K17** | **GUI tasarımı (M6):** Tek pencere, solda dört ekranlık menü: Bağlantı, Profil, Canlı kanallar, Testler. Üst çubuk her ekranda portu, kartı, profili, çıkışların durumunu ve "Güvenli duruma al" düğmesini gösterir. Seri portun tek sahibi ayrı bir thread'deki worker'dır (`minihil_gui/worker.py`), 250 ms'de bir heartbeat gönderir. Cevapsız kalan veya cevabı bozuk olan her istek bağlantıyı kapatır ve heartbeat durur. Kartın hata koduyla reddettiği istekte bağlantı sürer, neden ekranda yazılır. Bağlantı kesilirken ve pencere kapanırken `RESET_TO_SAFE` gönderilir. Port listesinde yalnız `GET_INFO`'ya cevap veren miniHIL kartları görünür: açılışta, yeni bir USB seri port takılınca ve "Kartı ara" ile bütün USB seri portlarına (USB-TTL çevirici ve USB CDC) sorulur, USB olmayan portlara sorulmaz. Test düzenleme v1'de YAML metni üzerindendir, form yoktur. Arayüz dili Türkçedir. (24.12.2026, ekranların içeriği M6 bölümünde) | Pencere takılsa da heartbeat aksamaz. `Device` aynı anda tek istek taşır, tek sahip kilit gerektirmez. Heartbeat durunca kart çıkışlarını kendisi kapatır (K9), böylece belirsiz bir hatanın sonucu her zaman güvenli durumdur. Çeviricinin USB kimliği kartı tanıtmaz, kartı yalnız kendi cevabı tanıtır. `GET_INFO` kartın durumunu değiştirmez. |
 
 ## 3. Mimari
 
@@ -266,12 +266,13 @@ Ekran tasarımı (K17). Görsel taslak: [miniHIL masaüstü arayüzü taslağı]
 |---|---|
 | Bağlantı | Bulunan kartların listesi ve hız, bağlan/kes, "Kartı ara". Kart bilgisi. Heartbeat, çalışma süresi, güvenli durum nedeni, yeniden deneme ve CRC/çerçeve hatası sayaçları |
 | Profil | Sinyal tablosu, yanında seçili sinyalin ayarları (ad, tip, pin, ön devre, birim, başlangıç, dönüşüm tablosu), altta hata ve uyarı listesi. Aç, Yeni, Kaydet, Karta gönder |
-| Canlı kanallar | Solda çıkışları sürme ve giriş ölçümleri, sağda seçilen girişlerin son 30 saniyelik grafiği. Çıkışları aç, Duraklat |
+| Canlı kanallar | Profil yükle. Solda çıkışları sürme ve giriş ölçümleri, sağda seçilen girişlerin son 30 saniyelik grafiği. Çıkışları aç, Duraklat |
 | Testler | Solda test listesi ve sonuçlar, sağda adımlar veya YAML düzenleme, altta koşu özeti ve rapor. Seçilenleri koş, Durdur |
 
 Yapım sırası:
 - [x] Bağlantı ekranı, üst çubuk, menü ve worker thread: `host/minihil_gui/` (24.12.2026, [U] simüle kartla; [H] bekliyor)
-- [ ] Canlı kanallar: hazır profili yükleyip uygulama, çıkışları açma, elle set/read, `pyqtgraph` ile grafik
+- [x] Canlı kanallar: hazır profili yükleyip uygulama, çıkışları açma, elle set/read, `pyqtgraph` ile grafik (24.12.2026, [U] simüle kartla; [H] bekliyor). Girişler 100 ms'de bir okunur. Kanal başına en çok bir değer yoldadır, sürüklenen kaydırıcıdan yalnız en yenisi gider. Reddedilen değer son kabul edilene döner. Kart yeniden başlarsa bu fark edilir ve profil yeniden istenir
+- [x] Demo modu: `minihil-gui --demo` arayüzü kartsız, loopback kabloları takılı simüle kartla açar. Gerçek portlara dokunmaz, demo olduğu üst çubukta yazar. Donanım doğrulaması yerine geçmez (24.12.2026, [U])
 - [ ] Testler: testcase listesi, koşturma, adım adım ilerleme, YAML düzenleme, rapor görüntüleme. Runner'a ilerleme bildirimi ve iptal eklenir
 - [ ] Profil editörü: her tip için yalnız `hardware/` dosyasındaki geçerli pinler, canlı validator uyarıları. Açık konu: PyYAML kaydederken yorumları siler, yorumları koruyan `ruamel.yaml` önerisi bu adımda karara bağlanır
 
@@ -352,9 +353,9 @@ profili kartta UART üzerinden uygulandı ve birebir geri okundu (23.12.2026).
 M5 tamamlandı: test formatı, runner ve HTML/JUnit raporları unit testlerden geçiyor. Loopback test seti
 kartta UART üzerinden koştu, 4 test geçti ve kasıtlı hatalı test FAIL olarak raporlandı (23.12.2026).
 
-M6 sürüyor: PySide6 masaüstü GUI v1. Bağlantı ekranı simüle kartla unit testlerden geçiyor, gerçek
-kartta henüz denenmedi (24.12.2026). Sırada bu [H] denemesi ve Canlı kanallar ekranı var. Faz 1 (MVP)
-M6 ile biter.
+M6 sürüyor: PySide6 masaüstü GUI v1. Bağlantı ve Canlı kanallar ekranları simüle kartla unit
+testlerden geçiyor, gerçek kartta henüz denenmedi (24.12.2026). Sırada bu [H] denemesi ve Testler ekranı
+var. Faz 1 (MVP) M6 ile biter.
 
 PL2303HXA UART çevirici 22.12.2026'da USB'de tanınmıyordu, 23.12.2026'da yeniden COM7 olarak görünüyor.
 M4 ve M5 kabulleri onunla hatasız yapıldı. Arıza tekrarlarsa USB build (`f407-usb-debug`, CN5) kullanılır.
