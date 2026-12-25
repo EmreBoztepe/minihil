@@ -8,8 +8,10 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QComboBox, QLabel
 
 from minihil.config import check_case
-from minihil_gui.steps_editor import ACTION, HANDLE, SIGNAL, TOLERANCE, VALUE, StepsEditor
-from minihil_gui.widgets import NumberBox
+from minihil_gui.steps_editor import ACTION, COMMENT, EXPECTATION, HANDLE, PARAMETER, RESULT, SIGNAL, StepsEditor
+from minihil.runner import Outcome, StepResult
+from minihil_gui.style import RUNNING_FILL
+from minihil_gui.widgets import EntryEdit, NumberBox
 from test_testcase import LOOPBACK_TESTS, SHIPPED_TESTS
 
 PATH = LOOPBACK_TESTS / "not_written.yaml"
@@ -40,7 +42,11 @@ class StepsEditorTests(GuiCase):
         self.editor.edited.connect(self.edits.append)
         self.editor.resize(800, 700)
         self.editor.show()
+        self.editor.signals.show()  # the page places it
+        self.addCleanup(self.editor.signals.deleteLater)
         self.editor.show_text(text, path)
+        self.editor.activateWindow()
+        self.app.processEvents()
 
     def steps(self, phase: str = "steps") -> list:
         self.app.processEvents()  # the table is filled again after the event
@@ -57,10 +63,14 @@ class StepsEditorTests(GuiCase):
     def select(self, index: int, number: int = 0, phase: str = "steps") -> None:
         self.editor.table.selectRow(self.row(index, number, phase))
 
-    def type(self, box: NumberBox, text: str) -> None:
+    def type(self, box: NumberBox | EntryEdit, text: str) -> None:
         box.setFocus()
         box.selectAll()
-        QTest.keyClicks(box, text)
+        QTest.keyClick(box, Qt.Key.Key_Delete)
+        if text.isascii():
+            QTest.keyClicks(box, text)
+        else:
+            box.insert(text)  # QTest cannot type it
         QTest.keyClick(box, Qt.Key.Key_Return)
 
     def choose(self, combo: QComboBox, data: object) -> None:
@@ -74,7 +84,7 @@ class StepsEditorTests(GuiCase):
         QTest.mouseClick(button, Qt.MouseButton.LeftButton)
 
     def number(self, number: int) -> int:
-        """Table row of the step with this number on the screen."""
+        """Table row of the step with this number, counted without the headings."""
         self.app.processEvents()
         return [row for row, entry in enumerate(self.editor.rows) if entry][number - 1]
 
@@ -105,19 +115,25 @@ class StepsEditorTests(GuiCase):
 
     def test_cells(self):
         self.assertEqual(self.widget(0, SIGNAL).currentText(), "DAC1_OUT (PA4)")
-        self.assertEqual(self.widget(0, VALUE).text(), "1.5 V")
-        self.assertEqual(self.widget(1, VALUE).text(), "10 ms")
+        self.assertEqual(self.widget(0, PARAMETER).text(), "1.5 V")
+        self.assertEqual(self.widget(1, PARAMETER).text(), "10 ms")
+        self.assertIsNone(self.widget(0, EXPECTATION))
         self.assertEqual([self.widget(2, SIGNAL, n).currentText() for n in (0, 1)],
                          ["PWM_SENSE frekans (PB11)", "PWM_SENSE duty (PB11)"])
-        self.assertEqual([self.widget(2, TOLERANCE, n).text() for n in (0, 1)], ["± 1 %", "± 2 puan"])
-        self.assertIn("500 ms", self.widget(2, ACTION).text())
+        self.assertEqual([self.widget(2, EXPECTATION, n).text() for n in (0, 1)],
+                         ["1000 Hz ± 1 %", "25 % ± 2 puan"])
+        self.assertEqual(self.widget(2, EXPECTATION).findChild(QLabel, "note").text(), "en çok 500 ms")
+        self.assertEqual(self.widget(2, COMMENT).text(), "Both")
+        self.assertIsNone(self.widget(2, COMMENT, 1))  # the name of a step is shown once
         rows = [row for row, entry in enumerate(self.editor.rows) if entry]
-        self.assertEqual([self.editor.table.cellWidget(row, HANDLE).text().split()[-1] for row in rows],
-                         ["1", "2", "3", "4", "5"])
-        self.assertEqual([self.editor.table.cellWidget(row, ACTION).text().split("<")[0] for row in rows],
-                         ["Output", "Wait", "Input", "Input", "Output"])
-        shown = [self.editor.table.item(row, 0).text().strip() for row, entry in enumerate(self.editor.rows) if not entry]
-        self.assertEqual(shown, ["TEST ADIMLARI", "BİTİŞ (test hata alsa da çalışır)"])  # and not "Both"
+        self.assertEqual([self.editor.table.cellWidget(row, HANDLE).text() for row in rows],
+                         ["3", "4", "5", "6", "8"])  # the headings are numbered too
+        self.assertEqual([self.editor.table.cellWidget(row, ACTION).text() for row in rows],
+                         ["Output:", "Wait", "Input:", "Input:", "Output:"])
+        table = self.editor.table
+        shown = [(table.cellWidget(row, ACTION).text(), table.item(row, COMMENT).text()) for row in self.editor._headings]
+        self.assertEqual(shown, [("Hazırlık", "Boş, buraya sürükle"), ("Test adımları", ""),
+                                 ("Bitiş", "Test hata alsa da çalışır")])
 
     def test_only_signals_that_fit_are_offered(self):
         def offered(combo):
@@ -129,16 +145,17 @@ class StepsEditorTests(GuiCase):
     # ---- Values ----
 
     def test_typed_values_change_only_themselves(self):
-        self.type(self.widget(0, VALUE), "2,25")
-        self.type(self.widget(1, VALUE), "1500")
-        self.type(self.widget(2, VALUE), "2000")
-        self.type(self.widget(2, TOLERANCE, 1), "3")
+        self.type(self.widget(0, PARAMETER), "2,25")
+        self.type(self.widget(1, PARAMETER), "1500")
+        self.type(self.widget(2, EXPECTATION), "2000")  # keeps its tolerance
+        self.type(self.widget(2, EXPECTATION, 1), "25 ± 3")
+        self.assertEqual([self.widget(2, EXPECTATION, n).text() for n in (0, 1)], ["2000 Hz ± 1 %", "25 % ± 3 puan"])
         self.steps()
         self.assertEqual(self.edits[-1], TEXT.replace("1.5}", "2.25}").replace("10 ms", "1.5 s").replace(
             "value: 1000", "value: 2000").replace("tolerance: 2", "tolerance: 3"))
 
     def test_a_half_typed_value_is_taken_by_the_next_button(self):
-        box = self.widget(0, VALUE)
+        box = self.widget(0, PARAMETER)
         self.select(0)
         box.setFocus()
         box.selectAll()
@@ -150,7 +167,7 @@ class StepsEditorTests(GuiCase):
     def test_change_the_signal(self):
         self.choose(self.widget(0, SIGNAL), "GPIO_OUT")
         self.assertEqual(self.steps()[0], {"set": {"GPIO_OUT": "low"}})
-        self.choose(self.widget(0, VALUE), "high")
+        self.choose(self.widget(0, PARAMETER), "high")
         self.assertEqual(self.steps()[0], {"set": {"GPIO_OUT": "high"}})
         self.assertIn("# volts", self.edits[-1])
         self.choose(self.widget(2, SIGNAL, 0), "DAC1_SENSE")
@@ -199,10 +216,10 @@ class StepsEditorTests(GuiCase):
         check_case(PATH, self.edits[-1])
 
     def test_problems_name_the_row(self):
-        for text, expected in (("error: t.yaml: steps[3].expect.PWM_SENSE.duty.min: bad", "Adım 4 (PWM_SENSE.duty): bad"),
-                               ("t.yaml: steps[3].expect.PWM_SENSE.min: bad", "Adım 3 (PWM_SENSE): bad"),
-                               ("t.yaml: steps[2].wait: bad", "Adım 2: bad"),
-                               ("t.yaml: teardown[1].set.GPIO_OUT: bad", "Adım 5 (GPIO_OUT): bad"),
+        for text, expected in (("error: t.yaml: steps[3].expect.PWM_SENSE.duty.min: bad", "Adım 6 (PWM_SENSE.duty): bad"),
+                               ("t.yaml: steps[3].expect.PWM_SENSE.min: bad", "Adım 5 (PWM_SENSE): bad"),
+                               ("t.yaml: steps[2].wait: bad", "Adım 4: bad"),
+                               ("t.yaml: teardown[1].set.GPIO_OUT: bad", "Adım 8 (GPIO_OUT): bad"),
                                ("t.yaml: steps[9].wait: bad", "steps[9].wait: bad"), ("test.id: bad", "test.id: bad")):
             with self.subTest(text=text):
                 self.assertTrue(self.editor.locate(text).endswith(expected), self.editor.locate(text))
@@ -216,6 +233,203 @@ class StepsEditorTests(GuiCase):
         self.assertEqual(self.editor.case.info["profile"], "vehicle_ecu")
         self.assertIn("DAC1_OUT (geçersiz)", self.widget(0, SIGNAL).placeholderText())
         self.assertGreater(self.widget(0, SIGNAL).count(), 0)
+
+    # ---- Expectations as text ----
+
+    def expect(self, text: str, number: int = 0) -> None:
+        self.type(self.widget(2, EXPECTATION, number), text)
+
+    def test_type_an_expectation(self):
+        for text, expected, shown in (("0,9 … 1.2", {"min": 0.9, "max": 1.2}, "0.9 … 1.2 Hz"),
+                                      (">2.5", {"min": 2.5}, "≥ 2.5 Hz"),
+                                      ("40 ± 2", {"value": 40, "tolerance": 2}, "40 ± 2 Hz"),
+                                      ("sinyal yok", "no_signal", "sinyal yok")):
+            self.select(2)
+            self.expect(text)
+            self.assertEqual(self.steps()[2]["expect"]["PWM_SENSE"], expected)
+            self.assertEqual(self.widget(2, EXPECTATION).text(), shown)
+            self.assertIn(self.editor.form.currentData(), (" ".join(expected), "no_signal"))
+            check_case(PATH, self.edits[-1])
+
+    def test_refused_expectation_never_reaches_the_file(self):
+        box = self.widget(2, EXPECTATION)
+        self.expect("abc")
+        self.assertEqual((self.edits, box.text(), box.property("state")), ([], "abc", "invalid"))
+        self.assertIn("abc", self.editor.message.text())
+        self.widget(0, PARAMETER).setFocus()  # leaving it brings back what the file says
+        self.assertEqual((self.edits, box.text(), box.property("state")), ([], "1000 Hz ± 1 %", ""))
+        self.expect("abc")
+        self.editor.commit()  # as saving does
+        self.assertEqual((self.edits, box.text()), ([], "1000 Hz ± 1 %"))
+        self.expect("5 ± 1")
+        self.assertEqual(self.editor.message.text(), "")
+
+    def test_escape_brings_the_expectation_back(self):
+        box = self.widget(2, EXPECTATION)
+        box.setFocus()
+        QTest.keyClicks(box, "7")
+        self.assertEqual(box.property("state"), "pending")
+        QTest.keyClick(box, Qt.Key.Key_Escape)
+        self.assertEqual((box.text(), box.property("state"), self.edits), ("1000 Hz ± 1 %", "", []))
+
+    def test_empty_expectation_only_measures(self):
+        self.expect("", 1)
+        self.assertEqual(self.steps()[3], {"measure": ["PWM_SENSE.duty"]})
+        self.assertEqual(self.widget(3, EXPECTATION).text(), "")
+        self.type(self.widget(3, EXPECTATION), "25 ± 2")
+        self.assertEqual(self.steps()[3], {"expect": {"PWM_SENSE.duty": {"value": 25, "tolerance": 2}}})
+        self.choose(self.widget(3, SIGNAL), "GPIO_SENSE")
+        self.choose(self.widget(3, EXPECTATION), "measure")
+        self.assertEqual(self.steps()[3], {"measure": ["GPIO_SENSE"]})
+        self.choose(self.widget(3, EXPECTATION), "high")
+        self.assertEqual(self.steps()[3], {"expect": {"GPIO_SENSE": "high"}})
+
+    # ---- Names ----
+
+    def test_name_of_a_step(self):
+        self.select(0)
+        self.type(self.widget(0, COMMENT), "Set: 1.5")
+        self.assertEqual(self.steps()[0], {"name": "Set: 1.5", "set": {"DAC1_OUT": 1.5}})
+        self.assertIn("  # volts", self.edits[-1])
+        self.assertEqual(self.widget(0, COMMENT).text(), "Set: 1.5")
+        self.type(self.widget(0, COMMENT), "")
+        self.steps()
+        self.assertEqual(self.edits[-1], TEXT)
+        self.type(self.widget(2, COMMENT), "<b>")
+        self.assertEqual(self.steps()[2]["name"], "<b>")
+        self.assertEqual(len(self.steps()), 3)  # not split
+
+    def test_click_on_another_step_after_typing_a_name(self):
+        name = self.widget(0, COMMENT)
+        name.setFocus()
+        QTest.keyClicks(name, "First")
+        QTest.mouseClick(self.widget(2, ACTION), Qt.MouseButton.LeftButton)
+        self.assertEqual(self.steps()[0].get("name"), "First")
+        self.assertEqual(self.current(), 3)
+
+    # ---- Branches ----
+
+    def heading(self, phase: str) -> int:
+        self.app.processEvents()
+        return next(row for row, name in self.editor._headings.items() if name == phase)
+
+    def test_fold_a_branch(self):
+        self.select(1)
+        fold = self.editor.table.cellWidget(self.heading("steps"), ACTION).fold
+        self.click(fold)
+        self.assertEqual([self.editor.table.isRowHidden(row) for row, entry in enumerate(self.editor.rows) if entry],
+                         [True] * 4 + [False])
+        self.assertEqual(self.editor.table.currentRow(), self.heading("steps"))
+        self.select(0, phase="teardown")
+        self.type(self.widget(0, COMMENT, phase="teardown"), "Off")
+        self.assertTrue(self.editor.table.isRowHidden(self.row(0)))  # stays folded after an edit
+        self.editor.table.selectRow(self.heading("steps"))
+        self.click(self.editor.add["wait"])
+        self.assertEqual(self.steps()[0], {"wait": "100 ms"})
+        self.assertFalse(self.editor.table.isRowHidden(self.row(0)))  # a new step can be seen
+
+    def test_add_to_an_empty_branch(self):
+        self.editor.table.selectRow(self.heading("setup"))
+        self.assertFalse(self.editor.remove.isEnabled() or self.editor.up.isEnabled())
+        self.click(self.editor.add["wait"])
+        self.assertEqual(self.steps("setup"), [{"wait": "100 ms"}])
+        self.assertEqual(self.current(), 1)
+        self.click(self.editor.remove)
+        self.assertEqual(self.steps("setup"), [])
+        self.assertEqual(self.editor.table.currentRow(), self.heading("setup"))
+
+    def test_result_of_a_branch(self):
+        def shown() -> list[str]:
+            return [self.editor.table.cellWidget(row, RESULT).text() for row in self.editor._headings]
+        def result(outcome: Outcome) -> StepResult:
+            return StepResult("steps", 1, None, outcome)
+        self.assertEqual(shown(), ["", "", ""])
+        results = [result(Outcome.DONE)]
+        self.editor.show_results(results, running=True)
+        self.assertEqual(shown(), ["", "Koşuyor", ""])
+        for outcome in (Outcome.DONE, Outcome.FAIL):
+            results.append(result(outcome))
+            self.editor.show_step_result()
+        self.assertEqual(shown(), ["", "FAIL", "Koşuyor"])
+        self.editor.show_results([*results, result(Outcome.DONE)])
+        self.assertEqual(shown(), ["", "FAIL", "NONE"])  # nothing was compared
+        self.type(self.widget(0, PARAMETER), "2")  # results belong to the old steps
+        self.assertEqual(shown(), ["", "", ""])
+
+    def test_running_step_is_highlighted_and_in_view(self):
+        text = TEXT.replace("  - wait: 10 ms\n", "  - wait: 10 ms\n" * 30)
+        self.start(text)
+        table = self.editor.table
+        def colored() -> list[int]:
+            self.app.processEvents()
+            image = table.viewport().grab().toImage()
+            return [row for row in range(table.rowCount()) if not table.isRowHidden(row) and image.rect().contains(
+                        x := table.columnViewportPosition(HANDLE) + 2, y := table.rowViewportPosition(row) + 3)
+                    and image.pixelColor(x, y).name().upper() == RUNNING_FILL]
+        self.select(0)
+        self.editor.show_results([], running=True)
+        self.assertEqual(colored(), [self.row(0)])  # also while it is selected
+        results = [StepResult("steps", 1, None, Outcome.DONE) for _ in range(30)]
+        self.editor.show_results(results, running=True)
+        self.assertEqual(colored(), [self.row(30)])  # scrolled there
+        results.append(results[0])
+        self.editor.show_step_result()
+        self.assertEqual(colored(), [self.row(31, 0), self.row(31, 1)])  # one step with two signals
+        self.click(table.cellWidget(self.heading("steps"), ACTION).fold)
+        self.assertEqual(colored(), [self.heading("steps")])
+        self.editor.show_results(results)
+        self.assertEqual(colored(), [])
+
+    # ---- Signal list ----
+
+    def signal(self, group: int, name: str):
+        tree = self.editor.signals.tree
+        parent = tree.topLevelItem(group)
+        return next(parent.child(i) for i in range(parent.childCount()) if parent.child(i).text(0) == name)
+
+    def drag_signal(self, group: int, name: str, row: int, below: bool = True, outside: bool = False) -> None:
+        self.app.processEvents()
+        tree, table = self.editor.signals.tree, self.editor.table
+        start = tree.visualItemRect(self.signal(group, name)).center()
+        y = table.rowViewportPosition(row) + (table.rowHeight(row) - 3 if below else 3)
+        end = tree.viewport().mapFromGlobal(table.viewport().mapToGlobal(QPoint(-500 if outside else 8, y)))
+        QTest.mousePress(tree.viewport(), Qt.MouseButton.LeftButton, pos=start)
+        QTest.mouseMove(tree.viewport(), end)
+        QTest.mouseRelease(tree.viewport(), Qt.MouseButton.LeftButton, pos=end)
+
+    def test_drag_a_signal_into_the_steps(self):
+        self.drag_signal(0, "GPIO_OUT", self.row(0))
+        self.assertEqual(self.steps()[1], {"set": {"GPIO_OUT": "low"}})
+        self.assertEqual(self.current(), 2)
+        self.drag_signal(1, "DAC1_SENSE", self.row(0), below=False)
+        self.assertEqual(self.steps()[0], {"expect": {"DAC1_SENSE": {"value": 0, "tolerance": 0.05}}})
+        self.drag_signal(0, "PWM_OUT.duty", self.heading("setup"))
+        self.assertEqual([list(step["set"]) for step in self.steps("setup")], [["PWM_OUT.duty"]])
+        self.assertTrue(self.editor._line.isHidden())
+        self.assertIn("  # volts", self.edits[-1])
+
+    def test_signal_dropped_elsewhere_does_nothing(self):
+        self.drag_signal(0, "GPIO_OUT", self.row(0), outside=True)
+        self.assertEqual((self.steps(), self.edits), (self.editor.case.phases["steps"], []))
+        self.assertTrue(self.editor._line.isHidden())
+
+    def test_drop_on_a_folded_branch_adds_at_its_end(self):
+        self.click(self.editor.table.cellWidget(self.heading("steps"), ACTION).fold)
+        self.drag_signal(0, "GPIO_OUT", self.heading("steps"))
+        self.assertEqual(self.steps()[-1], {"set": {"GPIO_OUT": "low"}})
+        self.assertFalse(self.editor.table.isRowHidden(self.row(0)))
+
+    def test_choose_and_search_a_signal(self):
+        signals = self.editor.signals
+        self.select(1)
+        signals.tree.itemActivated.emit(self.signal(1, "GPIO_SENSE"), 0)
+        self.assertEqual(self.steps()[2], {"expect": {"GPIO_SENSE": "low"}})
+        signals.tree.itemActivated.emit(signals.tree.topLevelItem(0), 0)  # a group
+        self.assertEqual(len(self.edits), 1)
+        signals.search.setText("gpio")
+        shown = [group.child(i).text(0) for group in map(signals.tree.topLevelItem, (0, 1))
+                 for i in range(group.childCount()) if not group.child(i).isHidden()]
+        self.assertEqual(shown, ["GPIO_OUT", "GPIO_SENSE"])
 
     # ---- Steps ----
 
@@ -234,12 +448,12 @@ class StepsEditorTests(GuiCase):
         self.start("format: 0\ntest: {id: t, name: T, profile: loopback}\nsteps: []\n")
         self.click(self.editor.add["set"])
         self.app.processEvents()
-        self.type(self.widget(0, VALUE), "1.8")
+        self.type(self.widget(0, PARAMETER), "1.8")
         self.click(self.editor.add["wait"])
         self.app.processEvents()
         self.click(self.editor.add["expect"])
         self.app.processEvents()
-        self.type(self.widget(2, VALUE), "1.8")
+        self.type(self.widget(2, EXPECTATION), "1.8")
         self.assertEqual(self.steps(), [{"set": {"DAC1_OUT": 1.8}}, {"wait": "100 ms"},
                                         {"expect": {"DAC1_SENSE": {"value": 1.8, "tolerance": 0.05}}}])
         check_case(PATH, self.edits[-1])
@@ -319,17 +533,17 @@ class StepsEditorTests(GuiCase):
     def test_read_only_during_a_run(self):
         self.select(0)
         self.editor.set_read_only(True)
-        widgets = [self.widget(0, SIGNAL), self.widget(0, VALUE), self.editor.remove, self.editor.up,
+        widgets = [self.widget(0, SIGNAL), self.widget(0, PARAMETER), self.editor.remove, self.editor.up,
+                   self.editor.signals, self.widget(0, COMMENT), self.widget(2, EXPECTATION),
                    self.editor.header, *self.editor.add.values()]
         self.assertFalse(any(widget.isEnabled() for widget in widgets))
         self.editor.set_read_only(False)
-        self.assertTrue(self.widget(0, VALUE).isEnabled() and self.editor.remove.isEnabled())
+        self.assertTrue(self.widget(0, PARAMETER).isEnabled() and self.editor.remove.isEnabled())
 
     def test_steps_with_errors_can_be_seen_and_removed(self):
         self.start(TEXT.replace("  - wait: 10 ms\n", "  - 5\n  - {wait: 1 s, set: {A: 1}}\n  - set: {}\n  - wait: soon\n"
                                 "  - expect: {DAC1_SENSE: 5, NOWHERE: {min: 1}}\n"))
         for index in (1, 2, 3):
-            self.assertIsInstance(self.widget(index, ACTION), QLabel)
             self.assertIn("Hatalı", self.widget(index, ACTION).text())
         self.select(5)
         self.choose(self.editor.form, "value tolerance")
@@ -337,7 +551,7 @@ class StepsEditorTests(GuiCase):
         for _ in range(3):
             self.select(1)
             self.click(self.editor.remove)
-        self.type(self.widget(1, VALUE), "20")
+        self.type(self.widget(1, PARAMETER), "20")
         self.assertEqual(self.steps()[1], {"wait": "20 ms"})
 
     def test_text_that_cannot_be_shown(self):
@@ -346,13 +560,14 @@ class StepsEditorTests(GuiCase):
         self.assertEqual(self.editor.table.rowCount(), 0)
         self.assertFalse(any(button.isEnabled() for button in self.editor.add.values()))
         self.editor.show_text(TEXT, PATH)
-        self.assertEqual((self.editor.message.text(), self.widget(1, VALUE).text()), ("", "10 ms"))
+        self.assertEqual((self.editor.message.text(), self.widget(1, PARAMETER).text()), ("", "10 ms"))
 
     def test_missing_profile(self):
         self.start(TEXT.replace("loopback", "nowhere"))
         self.assertIn("Profil", self.editor.message.text())
         self.assertFalse(self.editor.add["set"].isEnabled())
         self.assertTrue(self.editor.add["wait"].isEnabled())
+        self.assertFalse(self.editor.signals.isEnabled())
 
 
 if __name__ == "__main__":

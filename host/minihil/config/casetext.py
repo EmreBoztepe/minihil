@@ -6,6 +6,7 @@ small difference. A comment above a step belongs to the step and moves with it.
 """
 
 from collections.abc import Callable
+import re
 from typing import Any
 
 import yaml
@@ -58,6 +59,25 @@ class CaseText:
         blocks = self._blocks(phase)
         blocks[index] = blocks[index][: self._dash(phase, index)] + self._dump(phase, step)
         return self._arrange({phase: blocks}, phases)
+
+    def with_name(self, phase: str, index: int, name: str) -> "CaseText":
+        """Name a step, or take its name away if name is empty."""
+        old = self.phases[phase][index]
+        step = {**({"name": name} if name else {}), **{key: value for key, value in old.items() if key != "name"}}
+        if name and "name" in old:
+            step = {**old, "name": name}
+        elif step != old and self._is_block(phase):
+            blocks = self._blocks(phase)
+            dash = self._dash(phase, index)
+            block = _with_name_line(blocks[index][dash:], name)
+            if block:
+                blocks[index] = blocks[index][:dash] + block
+                steps = [step if i == index else s for i, s in enumerate(self.phases[phase])]
+                try:
+                    return self._arrange({phase: blocks}, {**self.phases, phase: steps})
+                except ValueError:
+                    pass  # unusual layout: write the step anew
+        return self.replace(phase, index, step)
 
     def insert(self, phase: str, index: int, step: dict) -> "CaseText":
         blocks, steps = self._blocks(phase), list(self.phases[phase])
@@ -188,6 +208,19 @@ class CaseText:
         if result.info != info or result.phases != phases:
             raise ValueError("this file can only be changed as text")
         return result
+
+
+def _with_name_line(block: _Block, name: str) -> _Block | None:
+    """Add a first line with the name to a step, or remove that line. None if the step is not written so."""
+    dash = re.match(r" *- +", block[0])
+    if dash is None:
+        return None
+    width = dash.end()
+    if name:
+        return [f"{dash[0]}name: {_inline(name)}", " " * width + block[0][width:], *block[1:]]
+    if len(block) > 1 and block[0][width:].startswith("name:") and block[1][:width].isspace():
+        return [dash[0] + block[1][width:], *block[2:]]
+    return None
 
 
 def _patch(node: yaml.Node, old: Any, new: Any) -> list[tuple[int, int, str]] | None:

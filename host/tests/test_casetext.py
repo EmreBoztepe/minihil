@@ -56,6 +56,20 @@ class CaseTextTests(unittest.TestCase):
         self.assert_text(self.case.replace("steps", 2, step), ("value: 1.0", "value: 2.5"), ("1 s ", "500 ms "))
         self.assert_text(self.case.replace("steps", 0, {"set": {"D": "high"}}), ("{A: 1.0}", "{D: high}"))
 
+    def test_name_of_a_step(self):
+        steps = self.case.phases["steps"]
+        for index in range(len(steps)):
+            named = self.case.with_name("steps", index, "yes")  # a word that YAML reads as true
+            self.assertEqual(named.phases["steps"][index]["name"], "yes")
+            old = [line.strip(" -") for line in TEXT.split("\n") if "name:" not in line]
+            new = [line.strip(" -") for line in named.text.split("\n") if "name:" not in line]
+            self.assertEqual(new, old)  # comments too
+            if "name" not in steps[index]:
+                self.assertEqual(named.with_name("steps", index, "").text, TEXT)
+            self.assertNotIn("name", named.with_name("steps", index, "").phases["steps"][index])
+        flow = CaseText("test: {name: a}\nsteps: [{wait: 1 s}]\n").with_name("steps", 0, "x")
+        self.assertEqual(flow.phases["steps"], [{"name": "x", "wait": "1 s"}])
+
     def test_another_kind_of_value(self):
         step = deepcopy(self.case.phases["steps"][2])
         step["expect"]["B"] = {"min": 1, "max": 2}

@@ -8,16 +8,16 @@ from threading import Event
 
 from PySide6.QtCore import QByteArray, QFile, QSettings, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel
-from PySide6.QtWidgets import QMessageBox, QPushButton, QSplitter, QTableWidgetItem
+from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel
+from PySide6.QtWidgets import QMessageBox, QSplitter, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget
 
 from minihil.config import Case, ConfigError, check_case, load_cases
 from minihil.runner import CaseResult, Outcome, StepResult
 
 from .files import repository_folder
 from .steps_editor import StepsEditor
-from .style import GREEN, OUTCOME_COLORS, RED, TEXT_GREY, set_property
-from .widgets import Card, Page, Splitter, Table
+from .style import ACCENT, GREEN, OUTCOME_COLORS, RED, TEXT_GREY, icon, pixmap
+from .widgets import Dock, Page, Splitter, Table, separator, tool_button
 
 _CHECK_DELAY_MS = 300  # after the last key, before the edited text is checked
 _ID = re.compile(r"[A-Za-z0-9_-]+")
@@ -78,22 +78,14 @@ class TestsPage(Page):
         self._report_dir = report_dir or tests.parent / "reports"
         self.folder = folder or next((f for f in sorted(tests.glob("*")) if any(f.glob("*.yaml"))), tests)
 
-        self.open_folder = QPushButton("Klasör aç…")
-        self.stop_button = QPushButton("Durdur")
-        self.start = QPushButton("Seçilenleri koş")
-        self.start.setProperty("primary", True)
-        title = QHBoxLayout(spacing=8)
-        title.addWidget(QLabel("Testler", objectName="title"))
-        title.addStretch()
-        for button in (self.open_folder, self.stop_button, self.start):
-            title.addWidget(button)
+        self.box.setContentsMargins(6, 6, 6, 6)
+        self.box.setSpacing(6)
         self.message = QLabel(objectName="message", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
-
-        self.columns = Splitter(Qt.Orientation.Horizontal, self._build_list(), self._build_details(), sizes=(1, 3))
-        self.parts = Splitter(Qt.Orientation.Vertical, self.columns, self._build_summary(), sizes=(1, 0))
-        self.box.addLayout(title)
+        self.steps = StepsEditor()
+        self.parts = Splitter(Qt.Orientation.Vertical, self._build_sources(), self._build_summary(), sizes=(4, 1))
+        self.columns = Splitter(Qt.Orientation.Horizontal, self.parts, self._build_editor(), sizes=(1, 4))
         self.box.addWidget(self.message)
-        self.box.addWidget(self.parts, 1)
+        self.box.addWidget(self.columns, 1)
 
         self._checker = QTimer(self, singleShot=True, interval=_CHECK_DELAY_MS)
         self._checker.timeout.connect(self._check_text)
@@ -103,72 +95,113 @@ class TestsPage(Page):
         self._say("")
         self.reload()
 
-    def _build_list(self) -> Card:
-        card = Card()
-        self.folder_label = QLabel(objectName="cardTitle", wordWrap=True)
-        self.table = Table(("Test", "Sonuç"), (None, 96))
+    def _build_sources(self) -> Dock:
+        """What the user takes from: the tests of the folder, and the signals of the shown test."""
+        self.folder_label = QLabel(objectName="muted")
+        self.table = Table(("Ad", "Sonuç"), (None, 84))
         self.table.setAccessibleName("Test listesi")
-        self.new = QPushButton("Yeni test…")
-        self.delete = QPushButton("Sil…")
-        self.delete.setToolTip("Seçili testin dosyasını Geri Dönüşüm Kutusu'na taşır")
+        self.table.verticalHeader().setMinimumSectionSize(24)
+        self.table.verticalHeader().setDefaultSectionSize(24)
+        self.delete = tool_button("delete", "Seçili testin dosyasını Geri Dönüşüm Kutusu'na taşı…")
         self.table.itemSelectionChanged.connect(self._select)
         self.table.itemChanged.connect(self._checked)
-        self.new.clicked.connect(self._choose_new)
         self.delete.clicked.connect(self._delete)
-        card.box.addWidget(self.folder_label)
-        card.box.addWidget(self.table, 1)
-        row = QHBoxLayout(spacing=8)
-        row.addWidget(self.new, 1)
-        row.addWidget(self.delete, 1)
-        card.box.addLayout(row)
-        return card
+        tests = QWidget()
+        column = QVBoxLayout(tests, spacing=4)
+        column.setContentsMargins(4, 4, 4, 4)
+        row = QHBoxLayout(spacing=2)
+        row.addWidget(self.folder_label, 1)
+        row.addWidget(self.delete)
+        column.addLayout(row)
+        column.addWidget(self.table, 1)
 
-    def _build_details(self) -> Card:
-        card = Card()
-        self.name = QLabel(objectName="cardTitle")
+        signals = QWidget()
+        column = QVBoxLayout(signals)
+        column.setContentsMargins(4, 4, 4, 4)
+        column.addWidget(self.steps.signals)
+        self.sources = QTabWidget()
+        self.sources.addTab(tests, "Testler")
+        self.sources.addTab(signals, "Sinyaller")
+        dock = Dock("Kaynaklar")
+        dock.box.addWidget(self.sources)
+        return dock
+
+    def _build_editor(self) -> Dock:
+        dock = Dock("Editör", active=True)
+        self.name = QLabel()
+        tab = QFrame(objectName="document")
+        row = QHBoxLayout(tab, spacing=4)
+        row.setContentsMargins(6, 3, 10, 3)
+        picture = QLabel()
+        picture.setPixmap(pixmap("case", ACCENT, 16))
+        row.addWidget(picture)
+        row.addWidget(self.name)
+        name = QHBoxLayout()
+        name.addWidget(tab)
+        name.addStretch()
         self.problems = QLabel(objectName="message", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         self.problems.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.steps = StepsEditor()
         self.verdict = QLabel(wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         self.verdict.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.revert = QPushButton("Geri al")
-        self.save_button = QPushButton("Kaydet")
-        row = QHBoxLayout(spacing=8)
-        row.addWidget(self.verdict, 1)
-        row.addWidget(self.revert)
-        row.addWidget(self.save_button)
+        steps = QWidget(objectName="stepsTab")
+        steps.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        column = QVBoxLayout(steps)
+        column.setContentsMargins(6, 6, 6, 6)
+        column.addWidget(self.steps)
+        properties = QWidget()
+        column = QVBoxLayout(properties)
+        column.addWidget(self.steps.header)
+        column.addStretch()
+        self.views = QTabWidget()
+        self.views.addTab(steps, "Test adımları")
+        self.views.addTab(properties, "Özellikler")
         self.steps.edited.connect(self._set_draft)
+        dock.box.addLayout(name)
+        dock.box.addLayout(self._build_tools())
+        dock.box.addWidget(self.problems)
+        dock.box.addWidget(self.views, 1)
+        dock.box.addWidget(self.verdict)
+        return dock
+
+    def _build_tools(self) -> QHBoxLayout:
+        self.start = tool_button("run", "İşaretli testleri koş", ACCENT)
+        self.stop_button = tool_button("stop", "Koşuyu durdur ve çıkışları güvenli duruma al", RED)
+        self.new = tool_button("new", "Yeni test…")
+        self.open_folder = tool_button("folder", "Klasör aç…")
+        self.save_button = tool_button("save", "Testi kaydet")
+        self.revert = tool_button("undo", "Kaydedilmemiş değişiklikleri geri al")
+        self.new.clicked.connect(self._choose_new)
         self.save_button.clicked.connect(self.save)
         self.revert.clicked.connect(self._revert)
-        head = QHBoxLayout(spacing=16)
-        head.addWidget(self.name)
-        head.addWidget(self.steps.header, 1)
-        card.box.addLayout(head)
-        card.box.addWidget(self.problems)
-        card.box.addWidget(self.steps, 1)
-        card.box.addLayout(row)
-        return card
+        row = QHBoxLayout(spacing=4)
+        for widget in (self.start, self.stop_button, separator(), self.new, self.open_folder, self.save_button,
+                       separator(), self.steps.up, self.steps.down, self.steps.remove, separator(), self.revert):
+            row.addWidget(widget)
+        row.addStretch()
+        return row
 
-    def _build_summary(self) -> Card:
-        card = Card()
+    def _build_summary(self) -> Dock:
+        dock = Dock("Son koşu")
         self.summary = QLabel("Henüz test koşmadı.", wordWrap=True)
-        self.open_reports = QPushButton("Rapor klasörünü aç")
-        self.open_report = QPushButton("Raporu aç")
+        self.summary.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.open_report = tool_button("report", "Raporu aç")
+        self.open_reports = tool_button("folder", "Raporların klasörünü aç")
         self.open_reports.clicked.connect(lambda: _open(self._report))
         self.open_report.clicked.connect(lambda: _open(self._report / "report.html"))
-        row = QHBoxLayout(spacing=8)
-        row.addWidget(self.summary, 1)
-        row.addWidget(self.open_reports)
+        row = QHBoxLayout(spacing=4)
         row.addWidget(self.open_report)
-        card.box.addLayout(row)
-        return card
+        row.addWidget(self.open_reports)
+        row.addStretch()
+        dock.box.addLayout(row)
+        dock.box.addWidget(self.summary, 1)
+        return dock
 
     # ---- Sizes ----
 
     def _sizes(self) -> dict[str, QSplitter | QHeaderView]:
         """What the user can resize."""
-        return {"columns": self.columns, "parts": self.parts, "test_list": self.table.horizontalHeader(),
-                "steps": self.steps.table.horizontalHeader()}
+        return {"editor_docks": self.columns, "left_docks": self.parts, "test_names": self.table.horizontalHeader(),
+                "case_columns": self.steps.table.horizontalHeader()}
 
     def save_sizes(self, settings: QSettings) -> None:
         for name, widget in self._sizes().items():
@@ -235,6 +268,7 @@ class TestsPage(Page):
         for row, file in enumerate(self.files):
             item = QTableWidgetItem()
             item.setToolTip(str(file.path))
+            item.setIcon(icon("case", ACCENT))
             self.table.setItem(row, 0, item)
             self.table.setCellWidget(row, 1, QLabel(objectName="cell"))
             self._show_row(file)
@@ -503,7 +537,6 @@ class TestsPage(Page):
         self.steps.set_read_only(not idle)
         for button in (self.save_button, self.revert):
             button.setEnabled(idle and file is not None and file.draft is not None)
-        set_property(self.save_button, "primary", self.save_button.isEnabled())
         self.open_report.setEnabled(self._report is not None)
         self.open_reports.setEnabled(self._report is not None)
 

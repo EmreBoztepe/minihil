@@ -7,13 +7,14 @@ from unittest.mock import patch
 from gui_case import Board, GuiCase, WindowCase
 
 from PySide6.QtCore import QByteArray, QPoint, QSettings, Qt, QTimer
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from minihil.config import load_cases
 from minihil.protocol import ENABLE_OUTPUTS, RESET_TO_SAFE, SET
 from minihil_gui.__main__ import build_window
-from minihil_gui.steps_editor import ACTION, MEASURED, RESULT, SIGNAL, VALUE
+from minihil_gui.steps_editor import ACTION, EXPECTATION, MEASURED, PARAMETER, RESULT, SIGNAL
 from minihil_gui.tests_page import TestRun, TestsPage
 from minihil_gui.worker import DeviceWorker
 from test_testcase import LOOPBACK_TESTS, ROOT, SHIPPED_TESTS
@@ -77,7 +78,7 @@ def names(page: TestsPage) -> list[str]:
 def cells(page: TestsPage, column: int) -> list[str]:
     """Texts of a column of the steps table, without the headings."""
     steps = page.steps
-    return [(steps.table.cellWidget(row, column) or steps.table.item(row, column)).text().strip()
+    return [steps.table.cellWidget(row, column).text()
             for row, entry in enumerate(steps.rows) if entry]
 
 
@@ -99,12 +100,13 @@ class PageTests(FolderCase):
         page = self.make_page(bad=BAD, good=GOOD)
         page.table.selectRow(1)
         self.assertEqual((page.name.text(), page.steps.title.text()), ("good", "Good one"))
-        self.assertEqual(cells(page, ACTION), ["Output", "Input", "Output"])
+        self.assertEqual(cells(page, ACTION), ["Output:", "Input:", "Output:"])
         table = page.steps.table
         rows = [row for row, entry in enumerate(page.steps.rows) if entry]
         self.assertEqual([table.cellWidget(row, SIGNAL).currentText() for row in rows],
                          ["GPIO_OUT (PE7)", "GPIO_SENSE (PE8)", "GPIO_OUT (PE7)"])
-        self.assertEqual([table.cellWidget(row, VALUE).currentText() for row in rows], ["high", "high", "low"])
+        self.assertEqual([table.cellWidget(row, column).currentText() for row, column in zip(
+            rows, (PARAMETER, EXPECTATION, PARAMETER))], ["high", "high", "low"])
 
     def test_broken_files_are_shown_but_cannot_run(self):
         page = self.make_page(a=GOOD, b=GOOD, c=BAD.replace("GPIO_SENSE", "NOWHERE"), d=BAD)
@@ -328,7 +330,7 @@ class WindowRunTests(WindowCase, FolderCase):
         self.write("a_long", LONG)
         self.tests.reload()
         self.start()
-        self.wait(lambda: cells(self.tests, RESULT)[:2] == ["Tamam", "Koşuyor"])
+        self.wait(lambda: cells(self.tests, RESULT)[:2] == ["NONE", "Koşuyor"])
 
     def assert_stopped(self) -> None:
         self.wait(lambda: self.tests.run is None)
@@ -337,6 +339,19 @@ class WindowRunTests(WindowCase, FolderCase):
         self.assertTrue(self.board.safe)
         self.assertEqual(len(self.board.sent(SET)), 1)  # no teardown
 
+    def test_questions_are_readable_on_a_dark_desktop(self):
+        self.addCleanup(QApplication.setPalette, QApplication.palette())
+        QApplication.setPalette(QPalette(QColor("#1E1E1E")))
+        del self.tests._ask
+        seen = []
+        def answer(box: QMessageBox) -> None:
+            box.show()
+            seen.append(box.grab().toImage().pixelColor(3, 3).lightness())
+            box.close()
+        with patch.object(QMessageBox, "exec", answer):
+            self.tests._ask("Devam edilsin mi?")
+        self.assertGreater(seen[0], 200)  # the text is dark
+
     def test_run_and_report(self):
         self.start()
         self.assertIn("Test koşuyor", self.window.outputs.text())
@@ -344,8 +359,10 @@ class WindowRunTests(WindowCase, FolderCase):
         self.wait(lambda: self.tests.run is None)
         self.assertEqual(results(self.tests), ["FAIL", "PASS"])
         self.assertIn("2 test koştu", self.tests.summary.text())
-        self.assertEqual(cells(self.tests, RESULT), ["Tamam", "PASS", "Tamam"])
-        self.assertEqual(cells(self.tests, MEASURED), ["", "high", ""])
+        self.assertEqual(cells(self.tests, RESULT), ["NONE", "PASS", "NONE"])
+        steps = self.tests.steps
+        self.assertEqual([steps.table.item(row, MEASURED).text().strip() for row, entry in enumerate(steps.rows) if entry],
+                         ["", "high", ""])
         page = (self.tests._report / "report.html").read_text(encoding="utf-8")
         self.assertIn("COM7", page)
         self.assertNotIn("Simulated", page)
@@ -405,6 +422,7 @@ class SizeTests(WindowCase, FolderCase):
         window = self.make_window()
         self.addCleanup(window.close)
         window.remember_sizes(settings)
+        window.resize(1800, 900)  # the screen of the tests is so small that no panel could grow
         window.show()
         window._menu.button(2).click()
         self.app.processEvents()
@@ -422,22 +440,22 @@ class SizeTests(WindowCase, FolderCase):
         page = self.open(QSettings(path, QSettings.Format.IniFormat))
         header = page.steps.table.horizontalHeader()
         self.assertEqual(header.length(), page.steps.table.viewport().width())  # the columns fill the table
-        left, bottom, value = page.columns.sizes()[0], page.parts.sizes()[1], header.sectionSize(VALUE)
+        left, bottom, value = page.columns.sizes()[0], page.parts.sizes()[1], header.sectionSize(PARAMETER)
         self.drag(page.columns.handle(1), QPoint(8, 50), QPoint(40, 0))
         self.drag(page.parts.handle(1), QPoint(50, 8), QPoint(0, -60))
-        edge = header.sectionViewportPosition(VALUE) + value - 1
+        edge = header.sectionViewportPosition(PARAMETER) + value - 1
         self.drag(header.viewport(), QPoint(edge, 10), QPoint(40, 0))
-        sizes = page.columns.sizes(), page.parts.sizes(), header.sectionSize(VALUE)
+        sizes = page.columns.sizes(), page.parts.sizes(), header.sectionSize(PARAMETER)
         self.assertEqual((sizes[0][0], sizes[1][1], sizes[2]), (left + 40, bottom + 60, value + 40))
         self.opened.close()
 
         page = self.open(QSettings(path, QSettings.Format.IniFormat))
         header = page.steps.table.horizontalHeader()
-        self.assertEqual((page.columns.sizes(), page.parts.sizes(), header.sectionSize(VALUE)), sizes)
+        self.assertEqual((page.columns.sizes(), page.parts.sizes(), header.sectionSize(PARAMETER)), sizes)
 
     def test_unreadable_sizes_are_ignored(self):
         settings = QSettings(str(self.make_folder() / "gui.ini"), QSettings.Format.IniFormat)
-        for name, value in (("columns", QByteArray(b"nonsense")), ("steps", "text"), ("parts", 5)):
+        for name, value in (("panels", QByteArray(b"nonsense")), ("step_columns", "text"), ("parts", 5)):
             settings.setValue(f"tests/{name}", value)
         page = self.open(settings)
         self.assertTrue(all(page.columns.sizes()))

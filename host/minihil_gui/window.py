@@ -3,8 +3,8 @@
 from pathlib import Path
 
 from PySide6.QtCore import QMetaObject, QSettings, QSize, Qt, QThread, Signal
-from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QScrollArea
-from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton
+from PySide6.QtWidgets import QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
 from minihil.config import Plan
 from minihil.protocol import DeviceInfo, HeartbeatStatus
@@ -26,8 +26,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle(f"miniHIL ({notice})" if notice else "miniHIL")
         self._notice = notice  # shown next to the name on every screen
+        QApplication.styleHints().setColorScheme(Qt.ColorScheme.Light)  # STYLE is unreadable on a dark theme
         self.setStyleSheet(STYLE)
-        self.resize(1360, 820)
+        self.resize(QSize(1480, 860).boundedTo(self.screen().availableSize()))
         self._port_name = ""
         self._settings: QSettings | None = None
         self._online = False
@@ -114,9 +115,9 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self) -> QFrame:
         nav = QFrame(objectName="nav")
-        nav.setFixedWidth(200)
+        nav.setFixedWidth(168)
         column = QVBoxLayout(nav, spacing=4)
-        column.setContentsMargins(10, 14, 10, 14)
+        column.setContentsMargins(0, 8, 0, 8)
         for text, name, page in (("Bağlantı", "connection", self.connection), ("Profil", "profile", None),
                                  ("Canlı kanallar", "live", self.live), ("Testler", "tests", self.tests)):
             button = QPushButton(icon(name), f" {text}", checkable=True)

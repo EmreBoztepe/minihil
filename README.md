@@ -93,7 +93,8 @@ minihil-gui --demo   # kartsız: loopback kabloları takılı simüle kart, ger�
 Uygulama yalnız cevap veren miniHIL kartlarını listeler. Bunun için açılışta ve yeni bir USB seri port
 takılınca bütün USB seri portlarına kısa bir `GET_INFO` gönderir. **Canlı kanallar** ekranında bir ECU
 profili yüklenir, çıkışlar açılıp elle sürülür ve girişler grafikle izlenir. **Testler** ekranında bir
-klasördeki testler YAML yazmadan düzenlenir (adım ekleme, sürükleyerek sıralama, kanal ve değer seçme),
+klasördeki testler YAML yazmadan düzenlenir (sinyali listeden adımların arasına sürükleme, sıralama,
+beklentiyi `1.0 ± 0.03` veya `> 2.5` gibi yazma),
 seçilenler koşulur, adımlar canlı izlenir ve rapor (`reports/`) açılır.
 
 | Komut | Ne yapar |
