@@ -70,6 +70,13 @@ def hint(target: Target) -> str:
     return "Örnekler: " + ", ".join(examples + [NO_SIGNAL_TEXT] * target.can_stop)
 
 
+def range_of(text: str, unit: str) -> list[int | float] | None:
+    """Two limits, such as 0.4 … 5 V."""
+    end = rf"(?:\s*{re.escape(unit)})?"
+    match = re.fullmatch(_NUMBER + end + _TO + _NUMBER + end, text.strip().replace("−", "-"))
+    return [_number(match[1]), _number(match[2])] if match else None
+
+
 def _tolerance_key(suffix: str, target: Target) -> str:
     if suffix == _RELATIVE or suffix == "%" and target.unit != "%":
         return "tolerance_pct"

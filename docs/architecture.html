@@ -173,7 +173,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 </section>
 
 <footer class="band">
- <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.12 ve kod, son güncelleme: M6 sürüyor, 25 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
+ <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.14 ve kod, son güncelleme: M6 sürüyor, 25 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
 </footer>
 
 <script>
@@ -189,7 +189,7 @@ const M=[
   ['ok','Testler: adım tablosu, koşturma, durdurma, rapor açma ([U], [H] bekliyor)'],
   ['ok','Worker thread: seri portun tek sahibi, 250 ms\'de bir heartbeat'],
   ['ok','Demo modu: minihil-gui --demo, simüle kart ([U])'],
-  ['plan','Profil editörü: tipe göre geçerli pinler, canlı validator uyarıları','M6']],f:'host/minihil_gui/'},
+  ['ok','Profil editörü: sinyal tablosu, tipe göre geçerli pinler, canlı hata ve uyarılar, karta gönderme ([U], [H] bekliyor)']],f:'host/minihil_gui/'},
  {id:'cli',x:140,y:56,w:112,h:54,n:'CLI',s:'hilctl',side:'Host',items:[
   ['ok','hilctl ping (--baud, varsayılan 921600; --count ile kayıp ve gecikme istatistiği)'],
   ['ok','hilctl info: kart, firmware, protokol sürümü, UID'],
@@ -379,7 +379,7 @@ const MS=[
   ['ok','Canlı kanallar: profil uygulama, çıkışları açma, set/read, grafik: [U] simüle kartla, [H] bekliyor'],
   ['ok','Demo modu: minihil-gui --demo, loopback kabloları takılı simüle kart [U]'],
   ['ok','Testler: adımları tabloda düzenleme, koşturma, durdurma, rapor açma: [U] simüle kartla, [H] bekliyor'],
-  ['plan','Profil editörü: tipe göre geçerli pinler, canlı validator uyarıları'],
+  ['ok','Profil editörü: sinyal tablosu, tipe göre geçerli pinler, canlı hata ve uyarılar, karta gönderme: [U] simüle kartla, [H] bekliyor'],
   ['plan','[H] Profil → uygulama → test → rapor akışı yalnız GUI\'den']]},
  {id:'M7',t:'Haberleşme kanalları',sub:'UART, CAN (ECU tarafı)',m:['channels','hal','backend'],items:[
   ['plan','uart kanalı: zaman damgalı TX/RX, istek-yanıt süresi'],['plan','ECU ile UART handshake testi'],
@@ -434,7 +434,7 @@ const KR=[
  ['K14','✅ Timer kanalları: pin başına sabit timer, aynı timer aynı frekans, 2 frekans girişi (32 bit, DMA).'],
  ['K15','✅ Profil formatı: sinyal başına tip ve pin, front_ends ön devreleri, points birim tablosu, zorunlu başlangıç değeri.'],
  ['K16','✅ Test formatı: dosya başına bir test, set / wait / expect / measure. FAIL durdurmaz, ERROR ayrı sonuçtur, her test güvenli durumda biter.'],
- ['K17','⏳ GUI: tek pencere, dört ekran (Profil ekranı sırada). Seri portun tek sahibi worker thread, cevapsız istek bağlantıyı kapatır. Testler YAML yazmadan tabloda düzenlenir.']
+ ['K17','⏳ GUI: tek pencere, dört ekran, hepsi kodda ([H] denemesi bekliyor). Seri portun tek sahibi worker thread, cevapsız istek bağlantıyı kapatır. Profiller ve testler YAML yazmadan tabloda düzenlenir.']
 ];
 
 const svg=document.getElementById('dia');

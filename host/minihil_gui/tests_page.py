@@ -3,24 +3,22 @@
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-import re
 from threading import Event
 
-from PySide6.QtCore import QByteArray, QFile, QSettings, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel
-from PySide6.QtWidgets import QMessageBox, QSplitter, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QHeaderView, QLabel, QSplitter, QTableWidgetItem, QTabWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from minihil.config import Case, ConfigError, check_case, load_cases
 from minihil.runner import CaseResult, Outcome, StepResult
 
+from .documents import Document, DocumentsPage
 from .files import repository_folder
 from .steps_editor import StepsEditor
-from .style import ACCENT, GREEN, OUTCOME_COLORS, RED, TEXT_GREY, icon, pixmap
-from .widgets import Dock, Page, Splitter, Table, separator, tool_button
+from .style import ACCENT, GREEN, OUTCOME_COLORS, RED, TEXT_GREY
+from .widgets import Dock, Splitter, separator, tool_button
 
-_CHECK_DELAY_MS = 300  # after the last key, before the edited text is checked
-_ID = re.compile(r"[A-Za-z0-9_-]+")
 _TEMPLATE = """# minihil test case.
 
 format: 0
@@ -46,75 +44,39 @@ class TestRun:
 
 
 @dataclass
-class _File:
-    path: Path
-    saved: str = ""  # content on disk
-    draft: str | None = None  # edited and not saved yet
-    base: str = ""  # content on disk when the draft was begun
+class _File(Document):
     case: Case | None = None  # None: the file has errors
     problems: str = ""
     result: CaseResult | None = None
     running: list[StepResult] | None = None  # steps done so far
     checked: bool = True
 
-    @property
-    def text(self) -> str:
-        return self.saved if self.draft is None else self.draft
 
-
-class TestsPage(Page):
+class TestsPage(DocumentsPage):
     __test__ = False  # not a test class, whatever its name says to a collector
+    NOUN, ICON, SETTINGS = "test", "case", "tests"
     run_requested = Signal(object)  # TestRun
 
     def __init__(self, folder: Path | None = None, report_dir: Path | None = None) -> None:
-        super().__init__()
+        tests = repository_folder("testcases")
+        super().__init__(folder or next((f for f in sorted(tests.glob("*")) if any(f.glob("*.yaml"))), tests))
         self._online = False
         self.run: TestRun | None = None  # going on now
         self._run_files: list[_File] = []
-        self.files: list[_File] = []
-        self._current: _File | None = None
         self._report: Path | None = None
-        tests = repository_folder("testcases")
         self._report_dir = report_dir or tests.parent / "reports"
-        self.folder = folder or next((f for f in sorted(tests.glob("*")) if any(f.glob("*.yaml"))), tests)
-
-        self.box.setContentsMargins(6, 6, 6, 6)
-        self.box.setSpacing(6)
-        self.message = QLabel(objectName="message", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         self.steps = StepsEditor()
         self.parts = Splitter(Qt.Orientation.Vertical, self._build_sources(), self._build_summary(), sizes=(4, 1))
         self.columns = Splitter(Qt.Orientation.Horizontal, self.parts, self._build_editor(), sizes=(1, 4))
-        self.box.addWidget(self.message)
         self.box.addWidget(self.columns, 1)
-
-        self._checker = QTimer(self, singleShot=True, interval=_CHECK_DELAY_MS)
-        self._checker.timeout.connect(self._check_text)
-        self.open_folder.clicked.connect(self._choose_folder)
         self.stop_button.clicked.connect(self.stop)
         self.start.clicked.connect(self._start)
-        self._say("")
         self.reload()
 
     def _build_sources(self) -> Dock:
         """What the user takes from: the tests of the folder, and the signals of the shown test."""
-        self.folder_label = QLabel(objectName="muted")
-        self.table = Table(("Ad", "Sonuç"), (None, 84))
-        self.table.setAccessibleName("Test listesi")
-        self.table.verticalHeader().setMinimumSectionSize(24)
-        self.table.verticalHeader().setDefaultSectionSize(24)
-        self.delete = tool_button("delete", "Seçili testin dosyasını Geri Dönüşüm Kutusu'na taşı…")
-        self.table.itemSelectionChanged.connect(self._select)
+        tests = self._build_list("Sonuç")
         self.table.itemChanged.connect(self._checked)
-        self.delete.clicked.connect(self._delete)
-        tests = QWidget()
-        column = QVBoxLayout(tests, spacing=4)
-        column.setContentsMargins(4, 4, 4, 4)
-        row = QHBoxLayout(spacing=2)
-        row.addWidget(self.folder_label, 1)
-        row.addWidget(self.delete)
-        column.addLayout(row)
-        column.addWidget(self.table, 1)
-
         signals = QWidget()
         column = QVBoxLayout(signals)
         column.setContentsMargins(4, 4, 4, 4)
@@ -128,22 +90,11 @@ class TestsPage(Page):
 
     def _build_editor(self) -> Dock:
         dock = Dock("Editör", active=True)
-        self.name = QLabel()
-        tab = QFrame(objectName="document")
-        row = QHBoxLayout(tab, spacing=4)
-        row.setContentsMargins(6, 3, 10, 3)
-        picture = QLabel()
-        picture.setPixmap(pixmap("case", ACCENT, 16))
-        row.addWidget(picture)
-        row.addWidget(self.name)
-        name = QHBoxLayout()
-        name.addWidget(tab)
-        name.addStretch()
         self.problems = QLabel(objectName="message", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         self.problems.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.verdict = QLabel(wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         self.verdict.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        steps = QWidget(objectName="stepsTab")
+        steps = QWidget(objectName="sheetTab")
         steps.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         column = QVBoxLayout(steps)
         column.setContentsMargins(6, 6, 6, 6)
@@ -156,7 +107,7 @@ class TestsPage(Page):
         self.views.addTab(steps, "Test adımları")
         self.views.addTab(properties, "Özellikler")
         self.steps.edited.connect(self._set_draft)
-        dock.box.addLayout(name)
+        dock.box.addLayout(self._build_name())
         dock.box.addLayout(self._build_tools())
         dock.box.addWidget(self.problems)
         dock.box.addWidget(self.views, 1)
@@ -166,13 +117,6 @@ class TestsPage(Page):
     def _build_tools(self) -> QHBoxLayout:
         self.start = tool_button("run", "İşaretli testleri koş", ACCENT)
         self.stop_button = tool_button("stop", "Koşuyu durdur ve çıkışları güvenli duruma al", RED)
-        self.new = tool_button("new", "Yeni test…")
-        self.open_folder = tool_button("folder", "Klasör aç…")
-        self.save_button = tool_button("save", "Testi kaydet")
-        self.revert = tool_button("undo", "Kaydedilmemiş değişiklikleri geri al")
-        self.new.clicked.connect(self._choose_new)
-        self.save_button.clicked.connect(self.save)
-        self.revert.clicked.connect(self._revert)
         row = QHBoxLayout(spacing=4)
         for widget in (self.start, self.stop_button, separator(), self.new, self.open_folder, self.save_button,
                        separator(), self.steps.up, self.steps.down, self.steps.remove, separator(), self.revert):
@@ -196,63 +140,35 @@ class TestsPage(Page):
         dock.box.addWidget(self.summary, 1)
         return dock
 
-    # ---- Sizes ----
-
     def _sizes(self) -> dict[str, QSplitter | QHeaderView]:
-        """What the user can resize."""
         return {"editor_docks": self.columns, "left_docks": self.parts, "test_names": self.table.horizontalHeader(),
                 "case_columns": self.steps.table.horizontalHeader()}
 
-    def save_sizes(self, settings: QSettings) -> None:
-        for name, widget in self._sizes().items():
-            settings.setValue(f"tests/{name}", widget.saveState())
-
-    def restore_sizes(self, settings: QSettings) -> None:
-        for name, widget in self._sizes().items():
-            state = settings.value(f"tests/{name}")
-            if isinstance(state, QByteArray):
-                widget.restoreState(state)
-
     # ---- Files ----
 
-    def _choose_folder(self) -> None:
-        name = QFileDialog.getExistingDirectory(self, "Test klasörü seç", str(self.folder))
-        if name and self.confirm_discard():
-            self.show_folder(Path(name))
+    def _document(self, path: Path) -> _File:
+        return _File(path)
 
-    def show_folder(self, folder: Path) -> None:
-        self.folder = folder
-        self.files, self._current = [], None
-        self._say("")
-        self.reload()
+    def commit(self) -> None:
+        self.steps.commit()
 
-    def reload(self) -> None:
-        """Read the folder again. Results stay with unchanged files, drafts always."""
+    def _new_text(self, name: str) -> str:
+        profile = next((file.case.plan.profile.profile.id for file in self.files if file.case), "loopback")
+        return _TEMPLATE.format(id=name, profile=profile)
+
+    def _check_files(self, found: list[_File], changed: list[_File]) -> None:
+        """Results stay with unchanged files."""
         self.steps.forget_profiles()
-        known = {file.path: file for file in self.files}
+        for file in changed:
+            file.result = None
         cases = self._load_folder()
-        files = []
-        for path in sorted(self.folder.glob("*.yaml")):
-            file = known.get(path) or _File(path)
-            try:
-                text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                text = ""  # the check below says why
-            if text != file.saved:
-                file.saved, file.result = text, None
-                if file.draft == text:
-                    file.draft = None
-            file.case, file.problems = cases.get(path) or _load(path)
-            files.append(file)
-        files += [file for path, file in known.items() if file.draft is not None and file not in files]
+        for file in found:
+            file.case, file.problems = cases.get(file.path) or _load(file.path)
         first: dict[str, _File] = {}
-        for file in files:
+        for file in self.files:
             other = first.setdefault(file.case.id, file) if file.case else file
             if other is not file:
                 file.case, file.problems = None, f"test.id: {other.case.id} adını {other.path.name} zaten kullanıyor"
-        self.files = files
-        self.folder_label.setText("/".join(self.folder.parts[-2:]))
-        self._show_list()
 
     def _load_folder(self) -> dict[Path, tuple[Case, str]]:
         """Every case at once, because that reads their profile only once. Empty if any file has errors."""
@@ -260,24 +176,6 @@ class TestsPage(Page):
             return {case.files[0].path: (case, "") for case in load_cases(self.folder)}
         except ConfigError:
             return {}
-
-    def _show_list(self) -> None:
-        current = self._current if self._current in self.files else next(iter(self.files), None)
-        self.table.blockSignals(True)
-        self.table.setRowCount(len(self.files))
-        for row, file in enumerate(self.files):
-            item = QTableWidgetItem()
-            item.setToolTip(str(file.path))
-            item.setIcon(icon("case", ACCENT))
-            self.table.setItem(row, 0, item)
-            self.table.setCellWidget(row, 1, QLabel(objectName="cell"))
-            self._show_row(file)
-        if current:
-            self.table.selectRow(self.files.index(current))
-        self.table.blockSignals(False)
-        self._current = current
-        self._show_current()
-        self._update()
 
     def _show_row(self, file: _File) -> None:
         row = self.files.index(file)
@@ -308,12 +206,6 @@ class TestsPage(Page):
             self.files[item.row()].checked = item.checkState() == Qt.CheckState.Checked
             self._update()
 
-    def _select(self) -> None:
-        rows = self.table.selectionModel().selectedRows()
-        if rows and self.files[rows[0].row()] is not self._current:
-            self._current = self.files[rows[0].row()]
-            self._show_current()
-
     # ---- Details ----
 
     def _show_current(self) -> None:
@@ -341,14 +233,8 @@ class TestsPage(Page):
     # ---- Editing ----
 
     def _set_draft(self, text: str) -> None:
-        file = self._current
-        if file.draft is None:
-            file.base = file.saved
-        file.draft = None if text == file.saved else text
         self.problems.hide()  # they belong to the run of the saved test
-        self._show_row(file)
-        self._update()
-        self._checker.start()
+        super()._set_draft(text)
 
     def _check_text(self) -> None:
         file = self._current
@@ -362,85 +248,6 @@ class TestsPage(Page):
         self.verdict.setText(self.steps.locate(problems) or f"Test geçerli, hata yok{harmless}")
         color = RED if problems else OUTCOME_COLORS[Outcome.ERROR] if harmless else GREEN
         self.verdict.setStyleSheet(f"color: {color}; font-weight: 600")
-
-    def save(self) -> bool:
-        """Write the draft of the shown file. A file with errors may be saved, but it cannot run."""
-        self.steps.commit()
-        file = self._current
-        if file is None or file.draft is None:
-            return True
-        try:
-            on_disk = file.path.read_text(encoding="utf-8") if file.path.exists() else file.base
-            if on_disk != file.base and not self._ask(
-                    f"{file.path.name} bu arada başka bir programda değişti. Üzerine yazılsın mı?"):
-                return False
-            file.path.write_text(file.draft, encoding="utf-8", newline="\n")
-        except (OSError, UnicodeDecodeError) as error:
-            self._say(f"{file.path.name} kaydedilemedi: {error}")
-            return False
-        file.draft = None
-        self._say("")
-        self.reload()
-        return True
-
-    def _revert(self) -> None:
-        if self._current and self._current.draft is not None:
-            self._current.draft = None
-            self._show_row(self._current)
-            self._show_current()
-            self._update()
-
-    def _choose_new(self) -> None:
-        name, accepted = QInputDialog.getText(self, "Yeni test", "Testin adı (harf, rakam, _ ve -):")
-        if accepted:
-            self.create(name.strip())
-
-    def create(self, name: str) -> None:
-        path = self.folder / f"{name}.yaml"
-        if not _ID.fullmatch(name):
-            self._say("Test adında yalnız İngilizce harf, rakam, _ ve - kullanılabilir.")
-            return
-        profile = next((file.case.plan.profile.profile.id for file in self.files if file.case), "loopback")
-        try:
-            with path.open("x", encoding="utf-8", newline="\n") as stream:
-                stream.write(_TEMPLATE.format(id=name, profile=profile))
-        except FileExistsError:
-            self._say(f"{path.name} zaten var.")
-            return
-        except OSError as error:
-            self._say(f"{path.name} oluşturulamadı: {error}")
-            return
-        self._say("")
-        self.reload()
-        self.table.selectRow([file.path for file in self.files].index(path))
-
-    def _delete(self) -> None:
-        """Move the shown file to the recycle bin."""
-        file = self._current
-        if file is None or not self._ask(f"{file.path.name} Geri Dönüşüm Kutusu'na taşınsın mı?"):
-            return
-        if file.path.exists() and not _trash(file.path):
-            self._say(f"{file.path.name} silinemedi: dosya Geri Dönüşüm Kutusu'na taşınamadı.")
-            return
-        row = self.files.index(file)
-        self.files.remove(file)  # with its draft
-        self._current = self.files[min(row, len(self.files) - 1)] if self.files else None
-        self._say("")
-        self.reload()
-
-    def confirm_discard(self) -> bool:
-        """True if there are no unsaved changes or the user gives them up."""
-        names = [file.path.name for file in self.files if file.draft is not None]
-        return not names or self._ask(f"Kaydedilmemiş değişiklikler silinecek: {', '.join(names)}. Devam edilsin mi?")
-
-    def _ask(self, question: str) -> bool:
-        box = QMessageBox(QMessageBox.Icon.Question, "miniHIL", question, parent=self)
-        yes = box.addButton("Evet", QMessageBox.ButtonRole.YesRole)
-        no = box.addButton("Hayır", QMessageBox.ButtonRole.NoRole)
-        box.setDefaultButton(no)
-        box.setEscapeButton(no)
-        box.exec()
-        return box.clickedButton() == yes
 
     # ---- Running ----
 
@@ -540,10 +347,6 @@ class TestsPage(Page):
         self.open_report.setEnabled(self._report is not None)
         self.open_reports.setEnabled(self._report is not None)
 
-    def _say(self, text: str) -> None:
-        self.message.setText(text)
-        self.message.setVisible(bool(text))
-
 
 def _load(path: Path) -> tuple[Case | None, str]:
     try:
@@ -557,11 +360,6 @@ def _check(path: Path, text: str) -> tuple[Case | None, str]:
         return check_case(path, text), ""
     except ConfigError as error:
         return None, str(error)
-
-
-def _trash(path: Path) -> bool:
-    result = QFile.moveToTrash(str(path))
-    return result[0] if isinstance(result, tuple) else result  # PySide may add the new path
 
 
 def _open(path: Path) -> None:

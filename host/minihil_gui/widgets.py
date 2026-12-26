@@ -176,6 +176,15 @@ class ComboBox(QComboBox):
         event.ignore()
 
 
+class ShortCombo(ComboBox):
+    """Shows the data of the chosen item when it is closed; the list says more about each."""
+
+    def initStyleOption(self, option) -> None:
+        super().initStyleOption(option)
+        if self.currentIndex() >= 0:
+            option.currentText = self.currentData() or ""
+
+
 class _Header(QHeaderView):
     """A column without a title shares the title of the column before it."""
 

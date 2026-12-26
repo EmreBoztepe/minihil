@@ -9,9 +9,8 @@ from collections.abc import Callable
 import re
 from typing import Any
 
-import yaml
-
 from .testcase import PHASES
+from .yamltext import apply_edits, compose, inline, last_line, patch, whole
 
 _Block = list[str]  # the lines of a step, with the comments above it
 
@@ -22,13 +21,7 @@ class CaseText:
     def __init__(self, text: str) -> None:
         """Raises ValueError if the text is not a YAML mapping with lists of steps; the steps may have errors."""
         self.text = text
-        try:
-            root = yaml.compose(text, Loader=yaml.SafeLoader)
-            data = yaml.safe_load(text)
-        except yaml.YAMLError as error:
-            raise ValueError(str(error)) from None
-        if not isinstance(data, dict) or root.flow_style:
-            raise ValueError("not a mapping in block style")
+        root, data = compose(text)
         self._nodes = {key.value: (key, value) for key, value in root.value}
         self.info: dict[str, Any] = data["test"] if isinstance(data.get("test"), dict) else {}
         self.phases: dict[str, list[Any]] = {phase: data.get(phase) or [] for phase in PHASES}
@@ -44,7 +37,7 @@ class CaseText:
         if self.info.get(key) == value:
             return self
         node, info = self._nodes["test"][1], {**self.info, key: value}
-        return self._first_right((lambda: _patch(node, self.info, info), lambda: _whole(node, info)),
+        return self._first_right((lambda: patch(node, self.info, info), lambda: whole(node, info)),
                                  info, self.phases)
 
     def replace(self, phase: str, index: int, step: dict) -> "CaseText":
@@ -53,7 +46,7 @@ class CaseText:
         if self._is_block(phase):
             node = self._nodes[phase][1].value[index]
             try:
-                return self._first_right((lambda: _patch(node, old, step),), self.info, phases)
+                return self._first_right((lambda: patch(node, old, step),), self.info, phases)
             except ValueError:
                 pass  # more than values changed: write the step anew
         blocks = self._blocks(phase)
@@ -114,7 +107,7 @@ class CaseText:
         if not self._is_block(phase):
             return [self._dump(phase, step) for step in self.phases[phase]]
         key, sequence = self._nodes[phase]
-        ends = [key.start_mark.line] + [self._last_line(node) for node in sequence.value]
+        ends = [key.start_mark.line] + [last_line(node, self._lines) for node in sequence.value]
         return [self._lines[start + 1 : end + 1] for start, end in zip(ends, ends[1:])]
 
     def _dash(self, phase: str, index: int) -> int:
@@ -130,21 +123,11 @@ class CaseText:
         lines = []
         for key, value in step.items() if isinstance(step, dict) else ():
             if isinstance(value, dict) and len(value) > 1 and any(isinstance(v, dict) for v in value.values()):
-                lines += [f"{_inline(key)}:", *(f"  {_inline(name)}: {_inline(v)}" for name, v in value.items())]
+                lines += [f"{inline(key)}:", *(f"  {inline(name)}: {inline(v)}" for name, v in value.items())]
             else:
-                lines.append(f"{_inline(key)}: {_inline(value)}")
-        lines = lines or [_inline(step)]
+                lines.append(f"{inline(key)}: {inline(value)}")
+        lines = lines or [inline(step)]
         return [" " * self._indent(phase) + ("  " if number else "- ") + line for number, line in enumerate(lines)]
-
-    def _last_line(self, node: yaml.Node) -> int:
-        while isinstance(node, yaml.CollectionNode) and not node.flow_style and node.value:
-            last = node.value[-1]
-            node = last[1] if isinstance(last, tuple) else last
-        line = node.end_mark.line
-        while line > node.start_mark.line and (line >= len(self._lines) or not self._lines[line].strip()
-                                               or node.end_mark.line == line and node.end_mark.column == 0):
-            line -= 1  # a block scalar ends where the next token begins
-        return line
 
     def _arrange(self, changed: dict[str, list[_Block]], phases: dict[str, list[Any]]) -> "CaseText":
         edits = []
@@ -172,15 +155,15 @@ class CaseText:
             key, value = self._nodes[phase]
             line = key.start_mark.line
             first = self._lines[line] if self._is_block(phase) else f"{phase}:"
-            return line, self._last_line(value) + 1, first, [], []
+            return line, last_line(value, self._lines) + 1, first, [], []
         if phase == "setup" and "steps" in self._nodes:
             line = self._nodes["steps"][0].start_mark.line
             while line and self._lines[line - 1].startswith("#"):
                 line -= 1  # the comment about steps stays with steps
             return line, line, f"{phase}:", [], [""]
-        ends = [self._last_line(value) for _, value in self._nodes.values()]
+        ends = [last_line(value, self._lines) for _, value in self._nodes.values()]
         if phase == "teardown" and "steps" in self._nodes:
-            ends = [self._last_line(self._nodes["steps"][1])]
+            ends = [last_line(self._nodes["steps"][1], self._lines)]
         line = max(ends) + 1
         return line, line, f"{phase}:", [""], []
 
@@ -192,11 +175,8 @@ class CaseText:
             edits = attempt()
             if edits is None:
                 continue
-            text = self.text
-            for start, end, new in sorted(edits, reverse=True):
-                text = text[:start] + new + text[end:]
             try:
-                return self._checked(text, info, phases)
+                return self._checked(apply_edits(self.text, edits), info, phases)
             except ValueError:
                 continue
         raise ValueError("this part can only be changed as text")
@@ -217,36 +197,7 @@ def _with_name_line(block: _Block, name: str) -> _Block | None:
         return None
     width = dash.end()
     if name:
-        return [f"{dash[0]}name: {_inline(name)}", " " * width + block[0][width:], *block[1:]]
+        return [f"{dash[0]}name: {inline(name)}", " " * width + block[0][width:], *block[1:]]
     if len(block) > 1 and block[0][width:].startswith("name:") and block[1][:width].isspace():
         return [dash[0] + block[1][width:], *block[2:]]
     return None
-
-
-def _patch(node: yaml.Node, old: Any, new: Any) -> list[tuple[int, int, str]] | None:
-    """Replace only the values that differ. None: the structure differs, or the place cannot be written."""
-    if old == new:
-        return []
-    if isinstance(node, yaml.MappingNode) and isinstance(old, dict) and isinstance(new, dict) and (
-            list(old) == list(new) and len(node.value) == len(old)):
-        edits = []
-        for (_, value), key in zip(node.value, new):
-            part = _patch(value, old[key], new[key])
-            if part is None:
-                break
-            edits += part
-        else:
-            return edits
-    return _whole(node, new)
-
-
-def _whole(node: yaml.Node, new: Any) -> list[tuple[int, int, str]] | None:
-    start, end = node.start_mark.index, node.end_mark.index
-    if start == end or isinstance(node, yaml.CollectionNode) and not node.flow_style:
-        return None
-    return [(start, end, _inline(new))]
-
-
-def _inline(value: Any) -> str:
-    text = yaml.safe_dump(value, default_flow_style=True, sort_keys=False, allow_unicode=True, width=1000)
-    return text.removesuffix("...\n").rstrip("\n")

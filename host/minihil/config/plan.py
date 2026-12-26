@@ -10,10 +10,10 @@ from .loader import load_model
 from .profile import AdcIn, DacOut, FreqIn, FrontEnd, GpioIn, GpioOut, Profile, PwmOut
 from .scaling import EPSILON, AnalogScale, Curve, FrequencyScale
 
-_CAPABILITY = {"gpio_out": "gpio", "gpio_in": "gpio", "dac_out": "dac", "adc_in": "adc",
-               "pwm_out": "pwm", "freq_in": "freq"}
+CAPABILITY = {"gpio_out": "gpio", "gpio_in": "gpio", "dac_out": "dac", "adc_in": "adc",
+              "pwm_out": "pwm", "freq_in": "freq"}
 # Outputs of these types can sit behind a switch; all other signals only behind a gain.
-_SWITCHABLE = ("gpio_out", "pwm_out")
+SWITCHABLE = ("gpio_out", "pwm_out")
 # Timer setting of a stopped pwm_out: duty 0, so no edge leaves the pin. The device needs a frequency.
 _STOPPED_HZ = 1000.0
 
@@ -45,9 +45,12 @@ class Plan:
         return [bound.channel for bound in self.signals]
 
 
-def load_plan(profile_path: Path, hardware_dir: Path | None = None) -> Plan:
-    """Load a profile and its hardware file, by default from ../hardware next to the profile's folder."""
-    profile = load_model(profile_path, Profile)
+def load_plan(profile_path: Path, hardware_dir: Path | None = None, text: str | None = None) -> Plan:
+    """Load a profile and its hardware file, by default from ../hardware next to the profile's folder.
+
+    text replaces the content of the profile, for example while it is being edited.
+    """
+    profile = load_model(profile_path, Profile, text)
     return build_plan(profile, load_model(hardware_file(profile_path, profile, hardware_dir), Hardware))
 
 
@@ -100,7 +103,7 @@ class _Builder:
         if pin.reserved == "always":
             self._add(ERROR, name, "pin", f"{signal.pin} is reserved by the firmware: {pin.onboard}")
             return
-        capability = _CAPABILITY[signal.type]
+        capability = CAPABILITY[signal.type]
         if capability not in pin.caps:
             able = [n for n, p in self.hardware.pins.items() if capability in p.caps and p.reserved != "always"]
             choice = f"; pins that can: {', '.join(able)}" if capability != "gpio" else ""
@@ -132,7 +135,7 @@ class _Builder:
         first: dict[str, str] = {}
         for name, signal in self.profile.signals.items():
             pin = self.hardware.pins.get(signal.pin)
-            timer = pin.timer(_CAPABILITY[signal.type]) if pin else None
+            timer = pin.timer(CAPABILITY[signal.type]) if pin else None
             if timer is None:
                 continue
             other = first.setdefault(timer, name)
@@ -173,8 +176,8 @@ class _Builder:
         front_end = self.profile.front_ends.get(signal.front_end)
         if front_end is None:
             self._add(ERROR, name, "front_end", f"front_ends has no {signal.front_end!r}")
-        elif (front_end.switch is not None) != (signal.type in _SWITCHABLE):
-            kind = "switch" if signal.type in _SWITCHABLE else "gain"
+        elif (front_end.switch is not None) != (signal.type in SWITCHABLE):
+            kind = "switch" if signal.type in SWITCHABLE else "gain"
             self._add(ERROR, name, "front_end", f"{signal.type} needs a {kind} front end, {signal.front_end} is not one")
             return None
         return front_end

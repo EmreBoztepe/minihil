@@ -13,12 +13,10 @@ from pathlib import Path
 import re
 from typing import Any
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QSize, QTimer, Signal
-from PySide6.QtWidgets import QApplication, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit
+from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QTableWidgetItem, QToolButton
-from PySide6.QtWidgets import QVBoxLayout, QWidget
-from shiboken6 import isValid
+from PySide6.QtWidgets import QApplication, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit
+from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
 
 from minihil.config import ConfigError
 from minihil.config.casetext import CaseText
@@ -27,16 +25,16 @@ from minihil.config.testcase import case_plan, duration_text, parse_duration, pr
 from minihil.runner import Outcome, StepResult
 
 from .expectation import FORMS, NO_SIGNAL_TEXT, converted, form_of, hint, is_number, parse, plain, text_of, tolerance
+from .sheet import RowName, Sheet, SheetEditor
 from .signal_list import SignalList
-from .style import RED, RUNNING_FILL, TEXT_GREY, VERDICT_FILLS, icon, pixmap, set_property
-from .widgets import ComboBox, EntryEdit, NumberBox, Table, tool_button
+from .style import ACCENT, RED, RUNNING_FILL, TEXT_GREY, VERDICT_FILLS
+from .widgets import ComboBox, EntryEdit, NumberBox, tool_button
 
 HANDLE, ACTION, SIGNAL, PARAMETER, EXPECTATION, MEASURED, RESULT, COMMENT = range(8)
 _TITLES = ("#", "İşlem / Ad", "", "Parametre", "Beklenti", "Ölçülen", "Sonuç", "Yorum")
 _WIDTHS = (40, 98, 172, 92, 166, 92, 82, None)
 _ACTIONS = {SET: "Output", EXPECT: "Input", MEASURE: "Input", WAIT: "Wait"}
 _ICONS = {SET: "output", EXPECT: "input", MEASURE: "input", WAIT: "wait"}
-_ICON_COLOR = "#0E7384"
 _ACTION_HINTS = {SET: "miniHIL'in seçilen çıkışını sürer", WAIT: "Sonraki adımdan önce bekler",
                  EXPECT: "miniHIL'in seçilen girişini ölçer, beklenen değerde değilse test FAIL olur",
                  MEASURE: "miniHIL'in seçilen girişini ölçüp rapora yazar, sonucu etkilemez"}
@@ -48,8 +46,6 @@ _WORST_FIRST = (Outcome.ERROR, Outcome.FAIL, Outcome.PASS, Outcome.DONE, Outcome
 _HEADING = -1  # position of a phase's heading, above its first row
 _ONLY_MEASURE_TEXT = "yalnız ölç"
 _WORD = "word"  # form of a digital value
-_ROW_HEIGHT = 24
-_INDENT = 20  # px, of the steps under their heading
 _LIMIT = 1e9
 _PLACE = re.compile(rf"\b({'|'.join(PHASES)})\[(\d+)\]((?:\.[\w-]+)*)")  # in a message of the checks
 _SCROLL_EDGE = 24  # px: a drag this near to the edge scrolls
@@ -65,16 +61,17 @@ class _Row:
     kind: str = ""  # "": the step has errors that only the text can repair
     position: int = 0  # of the row in its phase
 
+    @property
+    def group(self) -> str:
+        return self.phase
 
-class StepsEditor(QWidget):
+
+class StepsEditor(SheetEditor):
     edited = Signal(str)  # new text of the file
 
     def __init__(self) -> None:
         super().__init__()
         self.case: CaseText | None = None
-        self.rows: list[_Row | None] = []  # by table row; None: a heading
-        self._headings: dict[int, str] = {}  # table row -> phase
-        self._collapsed: set[str] = set()  # phases
         self._path = Path()
         self._writable: dict[str, Target] = {}
         self._readable: dict[str, Target] = {}
@@ -82,11 +79,8 @@ class StepsEditor(QWidget):
         self._selected: tuple[str, int] | None = None  # phase and position of the row
         self._results: list[StepResult] = []
         self._running = False
-        self._active: list[QWidget] = []  # fields of the selected row
         self._read_only = False
         self._drop: tuple[str, int] | None = None  # phase and position
-        self._refill = QTimer(self, singleShot=True, interval=0)  # never inside a signal of a cell's own widget
-        self._refill.timeout.connect(self._fill)
         self.signals = SignalList()  # for the page to place beside the steps
         self.signals.chosen.connect(self.insert)
         self.signals.dragged.connect(self.drag_to)
@@ -94,8 +88,6 @@ class StepsEditor(QWidget):
 
         box = QVBoxLayout(self, spacing=6)
         box.setContentsMargins(0, 0, 0, 0)
-        self.message = QLabel(objectName="message", wordWrap=True, textFormat=Qt.TextFormat.PlainText)
-        self.message.hide()
         box.addWidget(self.message)
         self._build_tools()
         self.table = self._build_table()
@@ -121,7 +113,7 @@ class StepsEditor(QWidget):
         for kind in (SET, EXPECT, WAIT):
             button = self.add[kind] = tool_button(
                 _ICONS[kind], f"{_ACTIONS[kind]} ekle: {_ACTION_HINTS[kind]}. Seçili adımın veya bölümün altına eklenir",
-                color=_ICON_COLOR)
+                color=ACCENT)
             button.clicked.connect(lambda _=False, kind=kind: self.insert(kind))
             column.addWidget(button)
         column.addStretch()
@@ -136,12 +128,8 @@ class StepsEditor(QWidget):
         self.down.clicked.connect(lambda: self._shift(1))
         self.remove.clicked.connect(self._remove)
 
-    def _build_table(self) -> Table:
-        table = Table(_TITLES, _WIDTHS)
-        table.setObjectName("steps")
-        table.setAccessibleName("Test adımları")
-        table.horizontalHeaderItem(HANDLE).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        table.verticalHeader().setMinimumSectionSize(_ROW_HEIGHT)
+    def _build_table(self) -> Sheet:
+        table = Sheet(_TITLES, _WIDTHS, "Test adımları")
         table.itemSelectionChanged.connect(self._select)
         self._running_rows = _RunningRows(table)
         table.setItemDelegate(self._running_rows)
@@ -229,18 +217,6 @@ class StepsEditor(QWidget):
             self._read_only = read_only
             self._update()
 
-    def commit(self) -> None:
-        """Take over what was typed but not confirmed yet."""
-        widget = QApplication.focusWidget()
-        if isinstance(widget, (NumberBox, EntryEdit)) and self.isAncestorOf(widget):
-            widget.interpretText() if isinstance(widget, NumberBox) else widget.commit(leaving=True)
-
-    def _settle(self) -> None:
-        """Commit and show the result at once. Only for widgets outside the table: it replaces those inside."""
-        self.commit()
-        if self._refill.isActive():
-            self._fill()
-
     def _load_signals(self) -> None:
         profile = str(self.case.info.get("profile", "")) if self.case else ""
         if self._profile == (self._path.parent, profile):
@@ -295,16 +271,7 @@ class StepsEditor(QWidget):
 
     def _fill(self) -> None:
         self._refill.stop()
-        focus = QApplication.focusWidget()
-        column = next((c for c in range(len(_TITLES)) for r in range(self.table.rowCount())
-                       if focus and self.table.cellWidget(r, c) is focus), None)
-        if last := self.table.focusWidget():
-            last.blockSignals(True)  # it reports its text when it goes, for a step that may be another one now
-        scroll = self.table.verticalScrollBar().value()
-        self.table.blockSignals(True)
-        self.table.clearSpans()
-        self.table.setRowCount(0)
-        self.rows, self._headings = [], {}
+        column, scroll = self.clear_rows()
         for phase in self.case.phases if self.case else ():
             entries = self._phase_rows(self.case, phase)
             self._add_heading(phase, len(entries))
@@ -323,87 +290,42 @@ class StepsEditor(QWidget):
             names = profile_names(self._path) if self.case else []
             self.profile.show_items([(name, name) for name in names], value)
         self._restore_selection()
-        if column is not None and self.table.currentRow() >= 0:
-            widget = self.table.cellWidget(self.table.currentRow(), column)
-            if widget:
-                widget.setFocus()
+        self.table.focus_column(column)
         self._update()
 
     def _add_heading(self, phase: str, count: int) -> None:
-        row = self.table.rowCount()
-        self.table.insertRow(row)
-        self.table.setRowHeight(row, _ROW_HEIGHT)
-        self.rows.append(None)
-        self._headings[row] = phase
-        for column in (HANDLE, ACTION, RESULT, COMMENT):
-            self.table.setItem(row, column, QTableWidgetItem())
-        number = self.table.item(row, HANDLE)
-        number.setText(str(row + 1))
-        number.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        font = number.font()
-        font.setBold(True)
-        number.setFont(font)
+        row = self.add_heading(phase, phase, _PHASE_TITLES[phase], count, RESULT)
         note = self.table.item(row, COMMENT)
         note.setText(_PHASE_NOTES[phase] if count else "Boş, buraya sürükle")
         note.setForeground(QColor(TEXT_GREY))
-        self.table.setSpan(row, ACTION, 1, RESULT - ACTION)
-        self._put(row, ACTION, _Name(phase, _ICON_COLOR, _PHASE_TITLES[phase], bold=True))
-        fold = self.table.cellWidget(row, ACTION).fold
-        fold.setEnabled(bool(count))
-        fold.clicked.connect(lambda: self._fold(phase, phase not in self._collapsed))
-        self._put(row, RESULT, QLabel(objectName="cell"))
-        self._show_fold(row)
+        self.table.put(row, RESULT, QLabel(objectName="cell"))
 
-    def _fold(self, phase: str, collapsed: bool) -> None:
-        """Hide or show the steps of a phase."""
-        (self._collapsed.add if collapsed else self._collapsed.discard)(phase)
-        heading = next(row for row, name in self._headings.items() if name == phase)
-        for row, entry in enumerate(self.rows):
-            if entry and entry.phase == phase:
-                self.table.setRowHidden(row, collapsed)
-        self._show_fold(heading)
+    def _fold(self, group: str, collapsed: bool) -> None:
+        super()._fold(group, collapsed)
         self._mark_running()
-        if collapsed and self.table.isRowHidden(max(self.table.currentRow(), 0)):
-            self.table.selectRow(heading)
-
-    def _show_fold(self, row: int) -> None:
-        fold, collapsed = self.table.cellWidget(row, ACTION).fold, self._headings[row] in self._collapsed
-        fold.setIcon(icon("closed" if collapsed or not fold.isEnabled() else "opened"))
-        fold.setAccessibleName(f"{_PHASES[self._headings[row]]} adımlarını {'göster' if collapsed else 'gizle'}")
 
     def _add_row(self, entry: _Row) -> None:
-        row = self.table.rowCount()
-        self.table.insertRow(row)
-        self.table.setRowHeight(row, _ROW_HEIGHT)
+        row = self.table.add_row()
         self.rows.append(entry)
-        for column in range(len(_TITLES)):
-            self.table.setItem(row, column, QTableWidgetItem())
-        self._put(row, HANDLE, _Handle(self, entry, row + 1))
-        self._put(row, ACTION, self._action(entry))
+        self.table.put(row, HANDLE, _Handle(self, entry, row + 1))
+        self.table.put(row, ACTION, self._action(entry))
         if entry.kind and entry.kind != WAIT:
-            self._put(row, SIGNAL, self._signal(entry))
+            self.table.put(row, SIGNAL, self._signal(entry))
         for column, widget in self._values(entry).items():
-            self._put(row, column, widget)
+            self.table.put(row, column, widget)
         step = self._step(entry)
         if entry.kind and self._entries(self.case, entry.phase, entry.index)[0].key == entry.key:
-            self._put(row, COMMENT, self._comment(entry, str(step.get("name") or "")))  # one for all its signals
-        self._put(row, RESULT, QLabel(objectName="cell"))
+            self.table.put(row, COMMENT, self._comment(entry, str(step.get("name") or "")))  # one for all its signals
+        self.table.put(row, RESULT, QLabel(objectName="cell"))
         self.table.setRowHidden(row, entry.phase in self._collapsed)
 
-    def _put(self, row: int, column: int, widget: QWidget) -> None:
-        """A cell's widget fills the cell except for a margin."""
-        widget.installEventFilter(self)
-        if isinstance(widget, NumberBox):
-            widget.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.table.setCellWidget(row, column, widget)
-
     @staticmethod
-    def _action(entry: _Row) -> "_Name":
+    def _action(entry: _Row) -> RowName:
         if not entry.kind:
-            name = _Name("broken", RED, "Hatalı adım")
+            name = RowName("broken", RED, "Hatalı adım")
             name.setToolTip("Bu adımın yazımı bozuk: sil ve yeniden ekle")
             return name
-        name = _Name(_ICONS[entry.kind], _ICON_COLOR, _ACTIONS[entry.kind] + ":" * (entry.kind != WAIT))
+        name = RowName(_ICONS[entry.kind], ACCENT, _ACTIONS[entry.kind] + ":" * (entry.kind != WAIT))
         name.setToolTip(_ACTION_HINTS[entry.kind])
         return name
 
@@ -414,7 +336,7 @@ class StepsEditor(QWidget):
         edit.entered.connect(lambda name: self._rename_step(entry, edit, name))
         return edit
 
-    def _signal(self, entry: _Row) -> "ComboBox":
+    def _signal(self, entry: _Row) -> ComboBox:
         combo = ComboBox("Sinyal")
         items = [(_signal_text(target), name) for name, target in self._targets(entry.kind).items()]
         combo.show_items(items, entry.key)
@@ -528,18 +450,6 @@ class StepsEditor(QWidget):
 
     # ---- Selection ----
 
-    def eventFilter(self, widget: QWidget, event: QEvent) -> bool:
-        """A widget that gets the focus selects its row; a label does so on a click."""
-        if event.type() in (QEvent.Type.FocusIn, QEvent.Type.MouseButtonPress):
-            if widget.focusPolicy() == Qt.FocusPolicy.NoFocus:
-                self.table.setFocus()  # a field that was being edited takes its text
-            for row in range(self.table.rowCount()):
-                if any(self.table.cellWidget(row, column) is widget for column in range(len(_TITLES))):
-                    if row != self.table.currentRow():
-                        self.table.selectRow(row)
-                    break
-        return super().eventFilter(widget, event)
-
     @property
     def current(self) -> _Row | None:
         if self._refill.isActive():
@@ -578,14 +488,7 @@ class StepsEditor(QWidget):
                 widget = self.table.cellWidget(row, column)
                 if shown and widget:
                     widget.setEnabled(editable)
-        for widget in self._active:
-            if isValid(widget):
-                set_property(widget, "active", False)
-        row = self.table.currentRow()
-        self._active = [widget for widget in (self.table.cellWidget(row, column) for column in range(len(_TITLES)))
-                        if entry and editable and isinstance(widget, (QComboBox, NumberBox, EntryEdit))]
-        for widget in self._active:
-            set_property(widget, "active", True)
+        self.table.show_active(entry is not None and editable)
         self.header.setEnabled(editable)
         self.signals.setEnabled(editable and bool(self._writable or self._readable))
         for kind, button in self.add.items():
@@ -874,10 +777,6 @@ class StepsEditor(QWidget):
         if place and view.rect().contains(view.mapFromGlobal(position)):
             self.insert(kind, key, place)
 
-    def _say(self, text: str) -> None:
-        self.message.setText(text)
-        self.message.setVisible(bool(text))
-
 
 class _RunningRows(QStyledItemDelegate):
     """Paints the rows of the running step in a colour of their own, also over the selection."""
@@ -889,31 +788,6 @@ class _RunningRows(QStyledItemDelegate):
             painter.fillRect(option.rect, QColor(RUNNING_FILL))
             option.state &= ~QStyle.StateFlag.State_Selected
         super().paint(painter, option, index)
-
-
-class _Name(QWidget):
-    """What a row is: an icon and a text, for a heading in bold and after an arrow that folds its steps."""
-
-    def __init__(self, icon_name: str, color: str, text: str, bold: bool = False) -> None:
-        super().__init__()
-        row = QHBoxLayout(self, spacing=4)
-        row.setContentsMargins(2 if bold else _INDENT + 2, 0, 0, 0)
-        if bold:
-            self.fold = QToolButton()
-            self.fold.setIconSize(QSize(12, 12))
-            self.fold.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-            row.addWidget(self.fold)
-        picture = QLabel()
-        picture.setPixmap(pixmap(icon_name, color, 16))
-        self._label = QLabel(text)
-        font = self._label.font()
-        font.setBold(bold)
-        self._label.setFont(font)
-        row.addWidget(picture)
-        row.addWidget(self._label, 1)
-
-    def text(self) -> str:
-        return self._label.text()
 
 
 class _Handle(QLabel):

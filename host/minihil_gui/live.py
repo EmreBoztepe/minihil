@@ -222,6 +222,9 @@ class LivePage(Page):
         except ConfigError as error:
             self._say(f"{path.name} kullanılamıyor, karta gönderilmedi:\n{error}")
             return
+        self.send(plan)
+
+    def send(self, plan: Plan) -> None:
         self._say("")
         self._applying = True
         self._stop_sending()

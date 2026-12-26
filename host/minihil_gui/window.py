@@ -11,6 +11,7 @@ from minihil.protocol import DeviceInfo, HeartbeatStatus
 
 from .connection import ConnectionPage, board_text
 from .live import LivePage
+from .profile_page import ProfilePage
 from .style import AMBER_FILL, GREEN, GREY, NEUTRAL_FILL, RED, STYLE, icon
 from .tests_page import TestsPage, TestRun
 from .worker import DeviceWorker
@@ -34,6 +35,7 @@ class MainWindow(QMainWindow):
         self._online = False
 
         self.connection = ConnectionPage()
+        self.profiles = ProfilePage()
         self.live = LivePage()
         self.tests = TestsPage()
         self._worker = worker or DeviceWorker()
@@ -63,6 +65,7 @@ class MainWindow(QMainWindow):
         self.safe.clicked.connect(self.tests.stop)
         self.safe.clicked.connect(self.live.stop_driving)
         self.safe.clicked.connect(self._make_safe)
+        self.profiles.send_requested.connect(self.live.send)
         self.live.apply_requested.connect(self._worker.apply)
         self.live.enable_requested.connect(self._worker.enable)
         self.live.drive_requested.connect(self._worker.drive)
@@ -118,15 +121,11 @@ class MainWindow(QMainWindow):
         nav.setFixedWidth(168)
         column = QVBoxLayout(nav, spacing=4)
         column.setContentsMargins(0, 8, 0, 8)
-        for text, name, page in (("Bağlantı", "connection", self.connection), ("Profil", "profile", None),
+        for text, name, page in (("Bağlantı", "connection", self.connection), ("Profil", "profile", self.profiles),
                                  ("Canlı kanallar", "live", self.live), ("Testler", "tests", self.tests)):
             button = QPushButton(icon(name), f" {text}", checkable=True)
             button.setIconSize(QSize(20, 20))
             column.addWidget(button)
-            if page is None:
-                button.setEnabled(False)
-                button.setToolTip("Bu ekran henüz yapılmadı")
-                continue
             area = QScrollArea(widgetResizable=True, frameShape=QFrame.Shape.NoFrame)
             area.setWidget(page)
             self._menu.addButton(button, self.screens.addWidget(area))
@@ -144,6 +143,7 @@ class MainWindow(QMainWindow):
         self._online = True
         self.connection.show_connected(info)
         self.live.show_connected()
+        self.profiles.show_online(True)
         self.tests.show_online(True)
         self._set_dot(GREEN)
         self.link.setText(f"{self._port_name}, {board_text(info)}")
@@ -159,10 +159,12 @@ class MainWindow(QMainWindow):
 
     def _on_applied(self, plan: Plan) -> None:
         self.live.show_applied(plan)
+        self.profiles.show_applied(plan)
         self.profile.setText(f"Profil: {plan.profile.profile.id}")
 
     def _on_no_profile(self, reason: str) -> None:
         self.live.show_no_profile(reason)
+        self.profiles.show_no_profile(reason)
         self.profile.setText(_NO_PROFILE)
 
     # ---- Tests ----
@@ -170,6 +172,7 @@ class MainWindow(QMainWindow):
     def _on_run(self, run: TestRun) -> None:
         self.live.stop_driving()
         self.live.show_testing(True)
+        self.profiles.show_testing(True)
         self._set_outputs("Test koşuyor, çıkışlar sürülüyor", AMBER_FILL)
 
     def _on_test_started(self, index: int) -> None:
@@ -179,11 +182,13 @@ class MainWindow(QMainWindow):
     def _on_tests_finished(self, report: Path | None, error: str) -> None:
         self.tests.show_finished(report, error)
         self.live.show_testing(False)
+        self.profiles.show_testing(False)
         self.profile.setText(_NO_PROFILE)
 
     def _on_closed(self, reason: str) -> None:
         self.connection.show_closed(reason)
         self.live.show_closed()
+        self.profiles.show_online(False)
         self.tests.show_online(False)
         self._show_offline(reason if self._online else "")
         self._online = False
@@ -206,14 +211,16 @@ class MainWindow(QMainWindow):
     def remember_sizes(self, settings: QSettings) -> None:
         """Use the panel and column sizes of the last time, and keep them when the window closes."""
         self._settings = settings
+        self.profiles.restore_sizes(settings)
         self.tests.restore_sizes(settings)
 
     def closeEvent(self, event) -> None:
         """Leave the board in the safe state and the port closed."""
-        if not self.tests.confirm_discard():
+        if not (self.profiles.confirm_discard() and self.tests.confirm_discard()):
             event.ignore()
             return
         if self._settings:
+            self.profiles.save_sizes(self._settings)
             self.tests.save_sizes(self._settings)
         self.tests.stop()  # otherwise the next call would wait for the end of the run
         if self._thread.isRunning():

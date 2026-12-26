@@ -226,7 +226,7 @@ class PageTests(FolderCase):
         page = self.make_page(bad=BAD, good=GOOD, other=LONG)
         page.table.selectRow(1)
         edit(page, GOOD + "# draft\n")
-        with patch("minihil_gui.tests_page._trash", side_effect=lambda path: path.unlink() or True) as trash:
+        with patch("minihil_gui.documents._trash", side_effect=lambda path: path.unlink() or True) as trash:
             self.answer = False
             page.delete.click()
             trash.assert_not_called()
@@ -248,14 +248,14 @@ class PageTests(FolderCase):
                 box = QApplication.activeModalWidget()
                 button = next((b for b in box.buttons() if b.text() == answer), None)
                 button.click() if button else QTest.keyClick(box, Qt.Key.Key_Escape)
-            with patch("minihil_gui.tests_page._trash", side_effect=lambda path: path.unlink() or True):
+            with patch("minihil_gui.documents._trash", side_effect=lambda path: path.unlink() or True):
                 QTimer.singleShot(0, click)
                 page.delete.click()
             self.assertEqual(names(page), [] if answer == "Evet" else ["good"], answer)
 
     def test_delete_that_fails_keeps_the_test(self):
         page = self.make_page(good=GOOD)
-        with patch("minihil_gui.tests_page._trash", return_value=False):
+        with patch("minihil_gui.documents._trash", return_value=False):
             page.delete.click()
         self.assertEqual((names(page), self.read("good")), (["good"], GOOD))
         self.assertIn("silinemedi", page.message.text())
@@ -424,7 +424,7 @@ class SizeTests(WindowCase, FolderCase):
         window.remember_sizes(settings)
         window.resize(1800, 900)  # the screen of the tests is so small that no panel could grow
         window.show()
-        window._menu.button(2).click()
+        window._menu.button(3).click()
         self.app.processEvents()
         self.opened = window
         return window.tests
