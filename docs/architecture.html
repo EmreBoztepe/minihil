@@ -109,7 +109,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 <header class="band">
  <div class="wrap">
   <h1>miniHIL mimari durumu</h1>
-  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. Protokol v1 gözden geçirildi ve kesinleşti. UART üzerinden de geçti (921600 baud, harici USB-UART çevirici): 10.000 <code>PING</code> kayıpsız, 32 B'de ort. 1.2 ms. M1 tamamlandı. M2'nin kanal modeli (K13) kodda: kanal yöneticisi, GPIO/DAC/ADC backend'i ve <code>hilctl configure | set | read | enable</code> unit testlerden geçiyor. Loopback kabulü kartta USB CDC ile geçti: DAC→ADC hatası 0.2–2.8 V'ta en çok 8.8 mV, GPIO'da 1000 geçişte 0 hata, güvenli durumda çıkışlar pasif. M2 tamamlandı. M3'ün PWM üretimi ve frekans ölçümü (K14) kodda, unit testlerden geçiyor. Kabulü kartta USB CDC ile geçti: 10 Hz–100 kHz'te frekans hatası en çok %0.0006, duty hatası 0.03 yüzde puanı. M3 tamamlandı. M4'ün profil şemaları, validator'ı, ölçeklemesi (K15) ve <code>minihil apply</code> komutu kodda, unit testlerden geçiyor. Loopback profili kartta UART ile uygulandı ve birebir geri okundu. M4 tamamlandı. M5'in test formatı (K16), runner'ı, HTML/JUnit raporları ve <code>minihil run</code> komutu kodda, unit testlerden geçiyor. Loopback test seti kartta UART ile koştu: 4 PASS ve kasıtlı 1 FAIL doğru raporlandı. M5 tamamlandı. M6 (masaüstü GUI) sürüyor: Bağlantı, Canlı kanallar ve Testler ekranları ile demo modu (<code>minihil-gui --demo</code>) kodda, simüle kartla unit testlerden geçiyor. Gerçek kartta henüz denenmediler. Sırada Profil editörü ve bu ekranların kart denemesi var.</p>
+  <p class="lead">Protokol v1 kodda hazır: <code>PING</code>, <code>GET_INFO</code>, <code>HEARTBEAT</code> watchdog'u, <code>RESET_TO_SAFE</code> ve güvenli durum. UART (DMA) ve USB CDC transport'larıyla derleniyor, unit testlerden geçiyor. M1 donanım kabulü kartta USB CDC üzerinden geçti: 10.000 <code>PING</code> kayıpsız (ort. 0.29 ms), host süreci öldürülünce güvenli duruma geçiş. Protokol v1 gözden geçirildi ve kesinleşti. UART üzerinden de geçti (921600 baud, harici USB-UART çevirici): 10.000 <code>PING</code> kayıpsız, 32 B'de ort. 1.2 ms. M1 tamamlandı. M2'nin kanal modeli (K13) kodda: kanal yöneticisi, GPIO/DAC/ADC backend'i ve <code>hilctl configure | set | read | enable</code> unit testlerden geçiyor. Loopback kabulü kartta USB CDC ile geçti: DAC→ADC hatası 0.2–2.8 V'ta en çok 8.8 mV, GPIO'da 1000 geçişte 0 hata, güvenli durumda çıkışlar pasif. M2 tamamlandı. M3'ün PWM üretimi ve frekans ölçümü (K14) kodda, unit testlerden geçiyor. Kabulü kartta USB CDC ile geçti: 10 Hz–100 kHz'te frekans hatası en çok %0.0006, duty hatası 0.03 yüzde puanı. M3 tamamlandı. M4'ün profil şemaları, validator'ı, ölçeklemesi (K15) ve <code>minihil apply</code> komutu kodda, unit testlerden geçiyor. Loopback profili kartta UART ile uygulandı ve birebir geri okundu. M4 tamamlandı. M5'in test formatı (K16), runner'ı, HTML/JUnit raporları ve <code>minihil run</code> komutu kodda, unit testlerden geçiyor. Loopback test seti kartta UART ile koştu: 4 PASS ve kasıtlı 1 FAIL doğru raporlandı. M5 tamamlandı. M6 tamamlandı: profil hazırlama, karta gönderme, elle sürme, test koşturma ve rapor masaüstü uygulamasından yapılıyor, akış gerçek kartta geçti. Faz 1 (MVP) bitti. Sırada M7 veya M8 var.</p>
   <div class="figs" id="figs"></div>
   <nav class="scroll"><a href="#mimari">Mimari</a><a href="#milestone">Milestone'lar</a><a href="#sozlesme">Sözleşmeler</a><a href="#katman">Yapılandırma</a><a href="#karar">Kararlar</a></nav>
  </div>
@@ -173,7 +173,7 @@ footer.band{background:var(--sea);font-size:14px;color:var(--soft)}
 </section>
 
 <footer class="band">
- <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.14 ve kod, son güncelleme: M6 sürüyor, 25 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
+ <div class="wrap">Kaynak: <code>docs/IMPLEMENTATION_PLAN.md</code> v1.15 ve kod, son güncelleme: M6 tamamlandı, 26 Aralık 2026. Durum değiştikçe bu sayfa güncellenir. Doğrulama seviyeleri: [U] unit, [B] build, [H] donanım.</div>
 </footer>
 
 <script>
@@ -184,12 +184,12 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 /* Modules: position in the diagram, contents and status of each item. */
 const M=[
  {id:'gui',x:16,y:56,w:112,h:54,n:'GUI',s:'PySide6',side:'Host',items:[
-  ['ok','Bağlantı ekranı: bulunan kartlar, kart bilgisi, heartbeat ve hata sayaçları ([U], [H] bekliyor)'],
-  ['ok','Canlı kanallar: profil uygulama, elle set/read, pyqtgraph grafik ([U], [H] bekliyor)'],
-  ['ok','Testler: adım tablosu, koşturma, durdurma, rapor açma ([U], [H] bekliyor)'],
+  ['ok','Bağlantı ekranı: bulunan kartlar, kart bilgisi, heartbeat ve hata sayaçları ([U], [H])'],
+  ['ok','Canlı kanallar: profil uygulama, elle set/read, pyqtgraph grafik ([U], [H])'],
+  ['ok','Testler: adım tablosu, koşturma, durdurma, rapor açma ([U], [H])'],
   ['ok','Worker thread: seri portun tek sahibi, 250 ms\'de bir heartbeat'],
   ['ok','Demo modu: minihil-gui --demo, simüle kart ([U])'],
-  ['ok','Profil editörü: sinyal tablosu, tipe göre geçerli pinler, canlı hata ve uyarılar, karta gönderme ([U], [H] bekliyor)']],f:'host/minihil_gui/'},
+  ['ok','Profil editörü: sinyal tablosu, tipe göre geçerli pinler, canlı hata ve uyarılar, karta gönderme ([U], [H])']],f:'host/minihil_gui/'},
  {id:'cli',x:140,y:56,w:112,h:54,n:'CLI',s:'hilctl',side:'Host',items:[
   ['ok','hilctl ping (--baud, varsayılan 921600; --count ile kayıp ve gecikme istatistiği)'],
   ['ok','hilctl info: kart, firmware, protokol sürümü, UID'],
@@ -375,12 +375,12 @@ const MS=[
   ['ok','Loopback testleri + kasıtlı FAIL örneği'],['ok','[U] Simüle cihazla PASS/FAIL/timeout/hata'],
   ['ok','[H] Loopback seti CLI\'dan koşar, raporlar doğru (UART)']]},
  {id:'M6',t:'Masaüstü GUI v1',sub:'Faz 1 sonu: MVP',m:['gui','runner'],items:[
-  ['ok','Bağlantı ekranı, üst çubuk, menü, worker thread: [U] simüle kartla, [H] bekliyor'],
-  ['ok','Canlı kanallar: profil uygulama, çıkışları açma, set/read, grafik: [U] simüle kartla, [H] bekliyor'],
+  ['ok','Bağlantı ekranı, üst çubuk, menü, worker thread: [U] simüle kartla, [H] 26.12.2026'],
+  ['ok','Canlı kanallar: profil uygulama, çıkışları açma, set/read, grafik: [U] simüle kartla, [H] 26.12.2026'],
   ['ok','Demo modu: minihil-gui --demo, loopback kabloları takılı simüle kart [U]'],
-  ['ok','Testler: adımları tabloda düzenleme, koşturma, durdurma, rapor açma: [U] simüle kartla, [H] bekliyor'],
-  ['ok','Profil editörü: sinyal tablosu, tipe göre geçerli pinler, canlı hata ve uyarılar, karta gönderme: [U] simüle kartla, [H] bekliyor'],
-  ['plan','[H] Profil → uygulama → test → rapor akışı yalnız GUI\'den']]},
+  ['ok','Testler: adımları tabloda düzenleme, koşturma, durdurma, rapor açma: [U] simüle kartla, [H] 26.12.2026'],
+  ['ok','Profil editörü: sinyal tablosu, tipe göre geçerli pinler, canlı hata ve uyarılar, karta gönderme: [U] simüle kartla, [H] 26.12.2026'],
+  ['ok','[H] Profil → uygulama → test → rapor akışı yalnız GUI\'den']]},
  {id:'M7',t:'Haberleşme kanalları',sub:'UART, CAN (ECU tarafı)',m:['channels','hal','backend'],items:[
   ['plan','uart kanalı: zaman damgalı TX/RX, istek-yanıt süresi'],['plan','ECU ile UART handshake testi'],
   ['plan','can kanalı (bxCAN + transceiver), host bağlantısından ayrı bus'],['plan','python-can uyumlu arayüz değerlendirmesi']]},
@@ -434,7 +434,7 @@ const KR=[
  ['K14','✅ Timer kanalları: pin başına sabit timer, aynı timer aynı frekans, 2 frekans girişi (32 bit, DMA).'],
  ['K15','✅ Profil formatı: sinyal başına tip ve pin, front_ends ön devreleri, points birim tablosu, zorunlu başlangıç değeri.'],
  ['K16','✅ Test formatı: dosya başına bir test, set / wait / expect / measure. FAIL durdurmaz, ERROR ayrı sonuçtur, her test güvenli durumda biter.'],
- ['K17','⏳ GUI: tek pencere, dört ekran, hepsi kodda ([H] denemesi bekliyor). Seri portun tek sahibi worker thread, cevapsız istek bağlantıyı kapatır. Profiller ve testler YAML yazmadan tabloda düzenlenir.']
+ ['K17','✅ GUI: tek pencere, dört ekran, hepsi gerçek kartta denendi. Seri portun tek sahibi worker thread, cevapsız istek bağlantıyı kapatır. Profiller ve testler YAML yazmadan tabloda düzenlenir.']
 ];
 
 const svg=document.getElementById('dia');
@@ -506,7 +506,7 @@ function renderStatic(){
  const m6=MS[6].items,m6d=m6.filter(i=>i[0]==='ok').length;
  document.getElementById('figs').innerHTML=[
   [`${c('ok')} ✅`,'modül tamamen kodda'],[`${c('chg')} 🔁`,'modül K12 ile değişecek'],[`${c('plan')} ⏳`,'modülde iş var'],
-  [`${m6d}/${m6.length}`,'M6 maddesi tamam'],['0/1','M6 donanım kriteri geçti']
+  [`${m6d}/${m6.length}`,'M6 maddesi tamam'],['1/1','M6 donanım kriteri geçti']
  ].map(([b,s])=>`<div class="fig"><b>${b}</b><span>${s}</span></div>`).join('');
  document.getElementById('contracts').innerHTML=CT.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td>${SY[r[2]]} ${esc(r[3])}</td></tr>`).join('');
  document.getElementById('layers').innerHTML=LY.map((r,i)=>`${i?'<div class="down" aria-hidden="true">↓</div>':''}<div class="layer"><span class="who">${esc(r[2])}</span><b><code>${esc(r[0])}</code></b><span>${esc(r[1])}</span></div>`).join('');

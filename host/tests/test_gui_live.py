@@ -202,7 +202,7 @@ class LivePageTests(GuiCase):
             path.write_text("format: 0\n", encoding="utf-8")
             self.live.load_profile(path)
         self.assertEqual(plans, [])
-        self.assertIn("signals: missing", self.live.message.text())
+        self.assertIn("signals: eksik", self.live.message.text())
         self.assertIn(DAC1, self.live.rows)  # the loaded profile stays
 
     def test_ecu_profile_builds(self):

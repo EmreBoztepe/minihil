@@ -6,12 +6,13 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QCheckBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
-from minihil.config import BoundSignal, ConfigError, Plan, load_plan
+from minihil.config import BoundSignal, ConfigError, Issue, Plan, load_plan
 from minihil.config.issues import WARNING
 from minihil.protocol import ADC_IN, DAC_OUT, FREQ_IN, GPIO_OUT, HeartbeatStatus
 
 from .connection import SAFE_STATE_TEXTS
 from .files import repository_folder
+from .issue_text import issue_text, place
 from .plots import HISTORY_S, SignalPlot
 from .widgets import Card, NumberBox, Page, Slider
 
@@ -220,7 +221,8 @@ class LivePage(Page):
         try:
             plan = load_plan(path)
         except ConfigError as error:
-            self._say(f"{path.name} kullanılamıyor, karta gönderilmedi:\n{error}")
+            self._say(f"{path.name} kullanılamıyor, karta gönderilmedi:\n" +
+                      "\n".join(_issue_line(issue) for issue in error.issues))
             return
         self.send(plan)
 
@@ -252,8 +254,7 @@ class LivePage(Page):
             self._body.hide()
             self._body.deleteLater()
             self._body = None
-        warnings = [f"Uyarı: {note.where}: {note.message}" for note in plan.notes if note.severity == WARNING
-                    ] if plan else []
+        warnings = [f"Uyarı: {_issue_line(note)}" for note in plan.notes if note.severity == WARNING] if plan else []
         self.notes.setText("\n".join(warnings))
         self.notes.setVisible(bool(warnings))
         if plan:
@@ -437,6 +438,11 @@ class LivePage(Page):
     def _say(self, text: str) -> None:
         self.message.setText(text)
         self.message.setVisible(bool(text))
+
+
+def _issue_line(issue: Issue) -> str:
+    name = place(issue)[1]
+    return f"{name}: {issue_text(issue)}" if name else issue_text(issue)
 
 
 def _measured(bound: BoundSignal, reading) -> tuple[str, tuple[float | None, ...]]:

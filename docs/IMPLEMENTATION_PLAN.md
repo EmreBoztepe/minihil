@@ -1,6 +1,6 @@
 # minihil — Uygulama Planı ve Milestone'lar
 
-> Durum: v1.14 — 25 Aralık 2026 (M6 sürüyor: dört ekran da kodda, gerçek kartta deneme bekliyor)
+> Durum: v1.15 — 26 Aralık 2026 (M6 tamamlandı, Faz 1 bitti)
 > Projenin mimari kararları ve yol haritası için tek geçerli kaynak bu dokümandır.
 
 ---
@@ -270,14 +270,20 @@ Ekran tasarımı (K17). Görsel taslak: [miniHIL masaüstü arayüzü taslağı]
 | Testler | Solda sekmeli panel (test listesi ve sonuçlar, sinyal listesi), altında son koşunun özeti ve rapor. Sağda Editör: Koş, Durdur, Kaydet, adım düğmeleri, düzenlenebilir adım ağacı, testin özellikleri |
 
 Yapım sırası:
-- [x] Bağlantı ekranı, üst çubuk, menü ve worker thread: `host/minihil_gui/` (24.12.2026, [U] simüle kartla; [H] bekliyor)
-- [x] Canlı kanallar: hazır profili yükleyip uygulama, çıkışları açma, elle set/read, `pyqtgraph` ile grafik (24.12.2026, [U] simüle kartla; [H] bekliyor). Girişler 100 ms'de bir okunur. Kanal başına en çok bir değer yoldadır, sürüklenen kaydırıcıdan yalnız en yenisi gider. Reddedilen değer son kabul edilene döner. Kart yeniden başlarsa bu fark edilir ve profil yeniden istenir
+- [x] Bağlantı ekranı, üst çubuk, menü ve worker thread: `host/minihil_gui/` (24.12.2026, [U] simüle kartla; [H] 26.12.2026)
+- [x] Canlı kanallar: hazır profili yükleyip uygulama, çıkışları açma, elle set/read, `pyqtgraph` ile grafik (24.12.2026, [U] simüle kartla; [H] 26.12.2026). Girişler 100 ms'de bir okunur. Kanal başına en çok bir değer yoldadır, sürüklenen kaydırıcıdan yalnız en yenisi gider. Reddedilen değer son kabul edilene döner. Kart yeniden başlarsa bu fark edilir ve profil yeniden istenir
 - [x] Demo modu: `minihil-gui --demo` arayüzü kartsız, loopback kabloları takılı simüle kartla açar. Gerçek portlara dokunmaz, demo olduğu üst çubukta yazar. Donanım doğrulaması yerine geçmez (24.12.2026, [U])
-- [x] Testler: testcase listesi, koşturma, adım adım ilerleme, adımları ağaçta düzenleme (`steps_editor.py`), sinyal listesinden sürükleme (`signal_list.py`, 25.12.2026), boyutlandırılabilen paneller ve sütunlar (boyutlar saklanır), yeni test, silme (Geri Dönüşüm Kutusu'na), rapor açma (24.12.2026, [U] simüle kartla; [H] bekliyor). Runner'a ilerleme bildirimi ve durdurma eklendi. "Durdur", "Güvenli duruma al", "Bağlantıyı kes" ve pencereyi kapatma koşuyu en geç adım içindeki ilk kontrolde (≈ 50 ms + sürmekte olan istek) bitirir: `teardown` atlanır, `RESET_TO_SAFE` gönderilir, test ERROR sayılır ve raporda durdurulduğu yazar. Diskteki dosyalar koşar, kaydedilmemiş değişiklik varsa koşu başlamaz. Demo modunda üretilen rapor simüle kartla yapıldığını yazar
-- [x] Profil editörü (`profile_page.py`, `signals_editor.py`, `front_ends_editor.py`): sinyal ve ön devre ekleme, düzenleme, sıralama, silme; her tip için yalnız `hardware/` dosyasındaki geçerli pinler, düzenlerken canlı hata ve uyarılar, yeni profil, karta gönderme (25.12.2026, [U] simüle kartla; [H] bekliyor). Yorumlar korunur: yalnız değişen kısmın metni değişir (`minihil/config/profiletext.py`). Yeni sinyal başka işe en az yarayan boş pini alır. Temel birim (V, Hz) dışında bir birim yazılınca ilk iki dönüşüm noktası kendiliğinden eklenir. Sinyal adı değişince onu kullanan testler kendiliğinden değişmez. `unmapped` listesi yalnız gösterilir
+- [x] Testler: testcase listesi, koşturma, adım adım ilerleme, adımları ağaçta düzenleme (`steps_editor.py`), sinyal listesinden sürükleme (`signal_list.py`, 25.12.2026), boyutlandırılabilen paneller ve sütunlar (boyutlar saklanır), yeni test, silme (Geri Dönüşüm Kutusu'na), rapor açma (24.12.2026, [U] simüle kartla; [H] 26.12.2026). Runner'a ilerleme bildirimi ve durdurma eklendi. "Durdur", "Güvenli duruma al", "Bağlantıyı kes" ve pencereyi kapatma koşuyu en geç adım içindeki ilk kontrolde (≈ 50 ms + sürmekte olan istek) bitirir: `teardown` atlanır, `RESET_TO_SAFE` gönderilir, test ERROR sayılır ve raporda durdurulduğu yazar. Diskteki dosyalar koşar, kaydedilmemiş değişiklik varsa koşu başlamaz. Demo modunda üretilen rapor simüle kartla yapıldığını yazar
+- [x] Profil editörü (`profile_page.py`, `signals_editor.py`, `front_ends_editor.py`): sinyal ve ön devre ekleme, düzenleme, sıralama, silme; her tip için yalnız `hardware/` dosyasındaki geçerli pinler, düzenlerken canlı hata ve uyarılar, yeni profil, karta gönderme (25.12.2026, [U] simüle kartla; [H] 26.12.2026). Yorumlar korunur: yalnız değişen kısmın metni değişir (`minihil/config/profiletext.py`). Yeni sinyal başka işe en az yarayan boş pini alır. Temel birim (V, Hz) dışında bir birim yazılınca ilk iki dönüşüm noktası kendiliğinden eklenir. Sinyal adı değişince onu kullanan testler kendiliğinden değişmez. `unmapped` listesi yalnız gösterilir
 
 Kabul:
-- [H] Profil oluşturma → uygulama → test koşturma → rapor akışının tamamı CLI kullanmadan ve YAML yazmadan GUI'den yapılır
+- [x] [H] Profil oluşturma → uygulama → test koşturma → rapor akışının tamamı CLI kullanmadan ve YAML yazmadan GUI'den yapılır
+  - 26.12.2026, UART (COM7), loopback kabloları: akışın tamamı gerçek pencerede, gerçek kartla, tıklama ve tuşları
+    üreten bir betikle geçti. Boş profilden 8 sinyal, karta gönderme, dört kabloda elle sürme ve ölçme, boş testten
+    PASS ve rapor. Loopback seti beklendiği gibi: 4 PASS, kasıtlı FAIL. "Durdur" 57 ms'de, "Güvenli duruma al" 52 ms'de
+    koşuyu bitirdi. Çıkışlar açıkken süreç öldürülünce kart `HEARTBEAT_TIMEOUT` ile güvenli duruma geçti. CRC/çerçeve
+    hatası 0. Kullanıcı akışı elle de yaptığını bildirdi. Bağlıyken UART çeviricinin USB'si
+    çekilince arayüz kopmayı bildirdi ve heartbeat'i kesildi gösterdi
 
 **Faz 1 sonu = MVP:** F407 tek başına, 0–3.3 V seviyesinde, uçtan uca çalışan HIL.
 
@@ -353,9 +359,9 @@ profili kartta UART üzerinden uygulandı ve birebir geri okundu (23.12.2026).
 M5 tamamlandı: test formatı, runner ve HTML/JUnit raporları unit testlerden geçiyor. Loopback test seti
 kartta UART üzerinden koştu, 4 test geçti ve kasıtlı hatalı test FAIL olarak raporlandı (23.12.2026).
 
-M6 sürüyor: PySide6 masaüstü GUI v1. Bağlantı, Profil, Canlı kanallar ve Testler ekranları simüle kartla
-unit testlerden geçiyor, gerçek kartta henüz denenmedi (25.12.2026). Sırada kart eldeyken bu ekranların
-[H] denemesi var. Faz 1 (MVP) M6 ile biter.
+M6 tamamlandı: PySide6 masaüstü GUI v1. Bağlantı, Profil, Canlı kanallar ve Testler ekranları unit
+testlerden geçiyor, profilden rapora kadar bütün akış gerçek kartta arayüzden yapıldı (26.12.2026).
+Faz 1 (MVP) bitti. Sırada Faz 2 var: M7 (UART ve CAN kanalları) veya M8 (I/O koşullandırma kartı).
 
 PL2303HXA UART çevirici 22.12.2026'da USB'de tanınmıyordu, 23.12.2026'da yeniden COM7 olarak görünüyor.
 M4 ve M5 kabulleri onunla hatasız yapıldı. Arıza tekrarlarsa USB build (`f407-usb-debug`, CN5) kullanılır.

@@ -59,7 +59,7 @@ class WorkerTests(GuiCase):
     def test_failed_requests_close_the_link(self):
         for action, message in (("_beat", "Bağlantı koptu"), ("make_safe", "Güvenli durum doğrulanamadı"),
                                 ("close_link", "güvenli durum doğrulanamadı")):
-            for fault in ("silent", "unplugged"):
+            for fault, cause in (("silent", "kart cevap vermiyor"), ("unplugged", "USB kablosu çekilmiş olabilir")):
                 with self.subTest(action=action, fault=fault):
                     self.setUp()
                     self.worker.open_link("COM7", 921600)
@@ -67,6 +67,7 @@ class WorkerTests(GuiCase):
                     getattr(self.worker, action)()
                     self.assertEqual(len(self.reasons), 1)
                     self.assertIn(message, self.reasons[0])
+                    self.assertIn(cause, self.reasons[0])
                     self.assertIn("kendisi kapatır", self.reasons[0])
                     self.assert_closed()
 

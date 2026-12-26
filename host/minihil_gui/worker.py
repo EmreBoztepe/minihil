@@ -161,7 +161,7 @@ class DeviceWorker(QObject):
                         "beslemesini kontrol et.")
             return
         except _LINK_ERRORS as error:
-            self._close(f"Karta bağlanılamadı: {error}")
+            self._close(f"Karta bağlanılamadı: {_lost(error)}.")
             return
         self._port_name = port_name
         self.connected.emit(info)
@@ -177,7 +177,7 @@ class DeviceWorker(QObject):
             self._device.reset_to_safe()
             self._device.heartbeat(0)
         except _LINK_ERRORS as error:
-            self._close(f"Bağlantı kesildi ama güvenli durum doğrulanamadı: {error}. {_WATCHDOG_NOTE}")
+            self._close(f"Bağlantı kesildi ama güvenli durum doğrulanamadı: {_lost(error)}. {_WATCHDOG_NOTE}")
         else:
             self._close("")
 
@@ -188,7 +188,7 @@ class DeviceWorker(QObject):
         try:
             self._device.reset_to_safe()
         except _LINK_ERRORS as error:
-            self._close(f"Güvenli durum doğrulanamadı: {error}. {_WATCHDOG_NOTE}")
+            self._close(f"Güvenli durum doğrulanamadı: {_lost(error)}. {_WATCHDOG_NOTE}")
         else:
             self._beat()  # show the new state now
 
@@ -211,7 +211,7 @@ class DeviceWorker(QObject):
                 self._beat()
                 return
         except _LINK_ERRORS as error:
-            self._close(f"Profil gönderilirken bağlantı koptu: {error}. {_WATCHDOG_NOTE}")
+            self._close(f"Profil gönderilirken bağlantı koptu: {_lost(error)}. {_WATCHDOG_NOTE}")
             return
         self._plan = plan
         self.applied.emit(plan)
@@ -229,7 +229,7 @@ class DeviceWorker(QObject):
             if _is_refusal(error):
                 self.refused.emit(f"Çıkışlar açılamadı: {_refusal(error)}")
             else:
-                self._close(f"Çıkışlar açılırken bağlantı koptu: {error}. {_WATCHDOG_NOTE}")
+                self._close(f"Çıkışlar açılırken bağlantı koptu: {_lost(error)}. {_WATCHDOG_NOTE}")
                 return
         self._beat()
 
@@ -249,7 +249,7 @@ class DeviceWorker(QObject):
             if _is_refusal(error):
                 self.driven.emit(index, _refusal(error))
             else:
-                self._close(f"Bağlantı koptu: {error}. {_WATCHDOG_NOTE}")
+                self._close(f"Bağlantı koptu: {_lost(error)}. {_WATCHDOG_NOTE}")
         else:
             self.driven.emit(index, "")
 
@@ -263,7 +263,7 @@ class DeviceWorker(QObject):
                         for channel in self._plan.channels if not channel.is_output}
         except _LINK_ERRORS as error:
             if not _is_refusal(error):
-                self._close(f"Bağlantı koptu: {error}. {_WATCHDOG_NOTE}")
+                self._close(f"Bağlantı koptu: {_lost(error)}. {_WATCHDOG_NOTE}")
                 return
             self._beat()  # a board that restarted has no channels: this finds out
             if self._plan is not None:
@@ -323,7 +323,7 @@ class DeviceWorker(QObject):
         try:
             status = self._device.heartbeat(WATCHDOG_MS)
         except _LINK_ERRORS as error:
-            self._close(f"Bağlantı koptu: {error}. {_WATCHDOG_NOTE}")
+            self._close(f"Bağlantı koptu: {_lost(error)}. {_WATCHDOG_NOTE}")
         else:
             if self._plan is not None and status.safe_state_name == "POWER_ON":
                 self._forget_plan()
@@ -357,6 +357,15 @@ def _refusal(error: DeviceError) -> str:
     if CHANNEL_REASON_NAMES.get(error.reason) == "TIMER_CONFLICT":
         return "aynı timer'ı kullanan diğer PWM başka bir frekansta çalışıyor."
     return f"kart reddetti: {error}"
+
+
+def _lost(error: Exception) -> str:
+    """Why an open link failed, instead of the text of the operating system."""
+    if isinstance(error, DeviceError):
+        return f"karttan anlaşılmayan bir cevap geldi ({error})"
+    if isinstance(error, (TimeoutError, serial.SerialTimeoutException)):
+        return "kart cevap vermiyor, beslemesini ve UART kablolarını kontrol et"
+    return "seri port kayboldu, USB kablosu çekilmiş olabilir"
 
 
 def _close_port(port: serial.Serial) -> None:
